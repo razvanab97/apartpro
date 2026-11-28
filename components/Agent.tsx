@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
-import { supabase, type Apartament } from '@/lib/supabase'
+import { supabase, getStorageUrl, type Apartament } from '@/lib/supabase'
 import { SELECT_REZERVARE, cuApartament, payloadRezervare, salveazaRezervare } from '@/lib/rezervareEdit'
 import RezervareEditor from '@/components/RezervareEditor'
 import ConfirmareClient from '@/components/ConfirmareClient'
@@ -9,7 +9,9 @@ import { marcheazaEliberat, anuleazaEliberat } from '@/lib/eliberare'
 import { textMultumireImplicit, VARIANTE_MULTUMIRE, alegeVariantaMultumire, MSG_RECENZIE_FB, marcheazaMesajZi } from '@/lib/sugestii'
 import { majuscule } from '@/lib/actIdentitate'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
-import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen } from 'lucide-react'
+import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
+import { ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
+import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet } from 'lucide-react'
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
 // anula / muta rezervari si pregati mesaje). Serverul (/api/agent) citeste baza si PROPUNE actiuni; aici le
@@ -17,11 +19,41 @@ import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle,
 // rezervare (decontul se recalculeaza identic). Fiecare actiune intra in jurnal (setari „agent_jurnal”) cu „Anulează acțiunea”.
 
 type Card = Record<string, any> & { stare?: 'asteapta' | 'gata' | 'renuntat' | 'eroare' | 'anulat'; info?: string; jurnalId?: string }
-type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; nota?: boolean; ts: number; imagini?: string[] }  // imagini = miniaturi
+type FacturaAtasata = { nume_fisier: string; fisier_url: string | null; extras?: any; apt_sugerat?: string | null; apt_sugerat_nume?: string | null; conflict?: string | null; eroare?: string }
+type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; nota?: boolean; ts: number; imagini?: string[]; facturi?: FacturaAtasata[] }  // imagini = miniaturi
+type Mod = 'general' | 'facturi'
 type Ctx = { rezervare_id: string; rezervare_nume?: string } | null
 type Jurnal = { id: string; ts: number; actiune: string; titlu: string; descriere: string; undo: any; anulat?: boolean }
 
-const CHEIE_CONV = 'agent_conv_v1', CHEIE_JURNAL = 'agent_jurnal', CHEIE_INBOX_VAZUT = 'agent_inbox_vazut'
+const CHEIE_CONV = 'agent_conv_v1', CHEIE_JURNAL = 'agent_jurnal', CHEIE_INBOX_VAZUT = 'agent_inbox_vazut', CHEIE_MOD = 'agent_mod'
+// fiecare mod are conversatia lui (cerut direct: „acesta e generalul, să putem să selectăm cumva unul prin care să identifice facturile”)
+const cheieConv = (m: Mod) => m === 'facturi' ? 'agent_conv_facturi_v1' : CHEIE_CONV
+const SUGESTII_FACTURI = ['Ce facturi am de plătit?', 'Ce facturi sunt restante?', 'Ce am de plătit săptămâna asta?']
+const MAX_FACTURI = 6, MAX_FISIER = 4 * 1024 * 1024
+
+// Citeste o factura atasata in modul Facturi: AI-ul de la /facturi (/api/facturi-extract) scoate furnizorul, suma,
+// scadenta, adresa; fisierul se urca in bucket-ul „Facturi” (E.ON / Hidroelectrica: doar pagina 1, ca la /facturi);
+// apartamentul se potriveste dupa adresa cu aceleasi reguli ca pagina Facturi. Nu scrie nimic in Cheltuieli.
+async function citesteFactura(file: File, apts: Apartament[]): Promise<FacturaAtasata> {
+  const nume = file.name || 'factura'
+  try {
+    if (file.size > MAX_FISIER) throw new Error('fișier prea mare (max 4 MB)')
+    const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(nume)
+    let b64 = '', mime = pdf ? 'application/pdf' : 'image/jpeg', deUrcat: Blob = file
+    if (pdf) b64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file) })
+    else { const c = await pregatesteCaptura(file); b64 = c.base64Data; mime = c.mimeType; deUrcat = await (await fetch(`data:${mime};base64,${b64}`)).blob() }
+    const res = await fetch('/api/facturi-extract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base64Data: b64, mimeType: mime, filename: nume }) })
+    const ex = await res.json().catch(() => ({ error: `Eroare ${res.status}` }))
+    if (!res.ok || ex.error) throw new Error(ex.error || `Eroare ${res.status}`)
+    if (pdf && doarPagina1Furnizor(ex.furnizor)) { const p1 = await doarPrimaPagina(file).catch(() => null); if (p1) deUrcat = p1 }
+    const d = new Date(), cale = `facturi/${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}/asistent-${Date.now().toString(36)}-${nume.replace(/[^a-zA-Z0-9._-]/g, '_')}${pdf || /\.jpe?g$/i.test(nume) ? '' : '.jpg'}`
+    const { error: eUp } = await supabase.storage.from('Facturi').upload(cale, deUrcat, { contentType: pdf ? 'application/pdf' : mime, upsert: true })
+    const m = potrivesteApartament(ex, apts as any)
+    const apt = m.id ? apts.find(a => a.id === m.id) : null
+    const { base64Data: _b, ...curat } = ex
+    return { nume_fisier: nume, fisier_url: eUp ? null : getStorageUrl('Facturi', cale), extras: curat, apt_sugerat: m.id, apt_sugerat_nume: apt ? `${apt.nota ? apt.nota + ' · ' : ''}${apt.nume}` : null, conflict: m.conflict }
+  } catch (e: any) { return { nume_fisier: nume, fisier_url: null, eroare: e?.message || 'nu s-a putut citi' } }
+}
 const SUGESTII = ['Ce am de făcut azi?', 'Ce apartamente sunt libere weekendul ăsta?', 'Ce rezervări nu au telefon?', 'Ce aș putea îmbunătăți săptămâna asta?']
 
 // ── jurnal (setari key/value, fara migrare) ──
@@ -44,9 +76,48 @@ async function ocupat(aptId: string, ci: string, co: string, exceptId?: string) 
   return (data || []).filter((r: any) => r.camera_semnalata !== 'NEALOCAT')
 }
 
+// marcheaza platite (status 'validat' + data platii, ca bifa din Cheltuieli); sare peste cele deja platite
+async function marcheazaPlatite(ids: string[], dataPlata: string): Promise<{ text: string; undo: any }> {
+  const { data: rows, error: e1 } = await supabase.from('cheltuieli').select('id,status,data_plata,valoare').in('id', ids)
+  if (e1) throw new Error(e1.message)
+  const de = (rows || []).filter((r: any) => !ePlatita(r.status))
+  if (!de.length) throw new Error('Sunt deja marcate plătite')
+  const { error } = await supabase.from('cheltuieli').update({ status: 'validat', data_plata: dataPlata }).in('id', de.map((r: any) => r.id))
+  if (error) throw new Error(error.message)
+  const total = de.reduce((s: number, r: any) => s + Number(r.valoare), 0)
+  return { text: `${de.length === 1 ? 'factură marcată plătită' : `${de.length} facturi marcate plătite`} (${lei(total)} lei, ${ziScurt(dataPlata)})`, undo: { tip: 'plata_facturi', prev: de.map((r: any) => ({ id: r.id, status: r.status, data_plata: r.data_plata ?? null })) } }
+}
+
 // Executa o propunere confirmata. Intoarce textul pentru conversatie + datele de anulare.
 async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; undo: any }> {
   const p = c.payload || {}
+  if (c.actiune === 'plata_facturi') return marcheazaPlatite(p.ids || [], p.data_plata || aziRo())
+  if (c.actiune === 'factura_noua') {
+    if (!p.apartament_id) throw new Error('Alege apartamentul')
+    const valoare = Math.round(Number(String(p.valoare).replace(',', '.')) * 100) / 100
+    if (!(valoare > 0)) throw new Error('Scrie suma de plată')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.scadenta || '')) throw new Error('Alege scadența')
+    if (!fortat && p.nr_factura) {
+      const { data: d } = await supabase.from('cheltuieli').select('id').eq('apartament_id', p.apartament_id).ilike('nota', `%${p.nr_factura}%`).limit(1)
+      if (d?.length) throw Object.assign(new Error(`Factura ${p.nr_factura} e deja salvată la acest apartament`), { blocat: true })
+    }
+    const rand = { valoare, data: p.scadenta, status: p.platita ? 'validat' : 'nevalidat', data_plata: p.platita ? (p.data_plata || aziRo()) : null, descriere: p.descriere, nota: p.nota, fisier_url: p.fisier_url || null }
+    // plata lunii deja existenta fara factura (Internet / Chirie / Salubris puse automat in Cheltuieli) -> factura se leaga de ea
+    const luna = String(p.scadenta).slice(0, 7), ultima = new Date(Number(luna.slice(0, 4)), Number(luna.slice(5, 7)), 0).getDate()
+    const { data: ex } = await supabase.from('cheltuieli').select('id,valoare,data,status,data_plata,descriere,nota,fisier_url').eq('apartament_id', p.apartament_id).eq('categorie', p.categorie)
+      .is('fisier_url', null).not('status', 'in', '(validat,platit)').gte('data', `${luna}-01`).lte('data', `${luna}-${ultima}`).order('data').limit(1)
+    const apt = (await incarcaApts()).find(a => a.id === p.apartament_id)
+    const et = `${ETICHETA_CATEGORIE[p.categorie] || p.categorie} ${lei(valoare)} lei → ${apt?.nota || apt?.nume || ''}, ${p.platita ? 'plătită' : `de plată, scadența ${ziScurt(p.scadenta)}`}`
+    if (ex?.length) {
+      const e0 = ex[0], prev = { valoare: e0.valoare, data: e0.data, status: e0.status, data_plata: e0.data_plata, descriere: e0.descriere, nota: e0.nota, fisier_url: e0.fisier_url }
+      const { error } = await supabase.from('cheltuieli').update(rand).eq('id', e0.id)
+      if (error) throw new Error(error.message)
+      return { text: `factură salvată și legată de plata existentă din Cheltuieli (${e0.descriere || ''} ${lei(Number(e0.valoare))} lei): ${et}`, undo: { tip: 'factura_legata', id: e0.id, prev } }
+    }
+    const { data, error } = await supabase.from('cheltuieli').insert({ ...rand, apartament_id: p.apartament_id, categorie: p.categorie, suportat_de: 'administrator', tva: 0 }).select('id').single()
+    if (error) throw new Error(error.message)
+    return { text: `factură salvată în Cheltuieli: ${et}`, undo: { tip: 'factura_noua', id: data.id } }
+  }
   if (c.actiune === 'creare') {
     if (!fortat) { const ov = await ocupat(p.apartament_id, p.data_checkin, p.data_checkout); if (ov.length) throw new Error('Apartamentul s-a ocupat între timp: ' + ov.map((o: any) => o.nume_client).join(', ')) }
     const apts = await incarcaApts()
@@ -95,6 +166,9 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
 }
 
 async function anuleazaActiune(u: any) {
+  if (u.tip === 'plata_facturi') { for (const x of u.prev || []) { const { error } = await supabase.from('cheltuieli').update({ status: x.status, data_plata: x.data_plata }).eq('id', x.id); if (error) throw new Error(error.message) } return }
+  if (u.tip === 'factura_noua') { const { error } = await supabase.from('cheltuieli').delete().eq('id', u.id); if (error) throw new Error(error.message); return }
+  if (u.tip === 'factura_legata') { const { error } = await supabase.from('cheltuieli').update(u.prev).eq('id', u.id); if (error) throw new Error(error.message); return }
   if (u.tip === 'creare') {
     const { error } = await supabase.from('rezervari').update({ status_rezervare: 'anulata', observatii: 'Creată din greșeală de Asistent — anulată' }).setHeader('x-sursa', 'asistent').eq('id', u.id)
     if (error) throw new Error(error.message)
@@ -153,7 +227,7 @@ function Text({ t, onRez }: { t: string; onRez: (id: string) => void }) {
   })}</>
 }
 
-const ICON: Record<string, any> = { creare: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen }
+const ICON: Record<string, any> = { plata_facturi: Wallet, factura_noua: Receipt, creare: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen }
 
 export default function Agent() {
   const pathname = usePathname()
@@ -174,9 +248,26 @@ export default function Agent() {
   // capturi atasate la mesaj (cerut direct: „să putem adăuga poze din clipboard, chiar mai multe, și să facă rezervarea direct”):
   // lipite (Cmd+V) in campul de text sau alese cu 📎 - Airbnb / Booking / buletin; se trimit la AI odata cu mesajul
   const [atasate, setAtasate] = useState<Captura[]>([])
+  // modul Facturi: fisierele (PDF / poze) atasate se citesc ca facturi, nu ca rezervari
+  const [mod, setMod] = useState<Mod>('general')
+  const [fisiereFact, setFisiereFact] = useState<{ file: File; url: string }[]>([])
+  const [pasIncarcare, setPasIncarcare] = useState('')
+  const [aptsFact, setAptsFact] = useState<Apartament[]>([])
+  useEffect(() => { if (open && mod === 'facturi' && !aptsFact.length) incarcaApts().then(l => setAptsFact(l.sort((a, b) => String(a.nota || a.nume).localeCompare(String(b.nota || b.nume))))).catch(() => {}) }, [open, mod, aptsFact.length])
+  function schimbaMod(m: Mod) {
+    if (m === mod) return
+    try { localStorage.setItem(CHEIE_MOD, m) } catch {}
+    let v: Msg[] = []; try { const x = JSON.parse(localStorage.getItem(cheieConv(m)) || '[]'); if (Array.isArray(x)) v = x } catch {}
+    setMod(m); setMsgs(v); setJurnal(null); setAtasate([]); setFisiereFact([])
+  }
+  function adaugaFisiereFact(files: File[]) {
+    const ok = files.filter(f => (f.type || '').startsWith('image/') || f.type === 'application/pdf' || /\.(pdf|jpe?g|png|webp|heic)$/i.test(f.name || ''))
+    setFisiereFact(a => [...a, ...ok.map(file => ({ file, url: URL.createObjectURL(file) }))].slice(0, MAX_FACTURI))
+  }
   const [pregatesc, setPregatesc] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   async function adaugaImagini(files: (File | Blob)[]) {
+    if (mod === 'facturi') { adaugaFisiereFact(files as File[]); return }
     const img = files.filter(f => (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test((f as File).name || ''))
     if (!img.length) return
     setPregatesc(true)
@@ -187,7 +278,14 @@ export default function Agent() {
     } finally { setPregatesc(false) }
   }
 
-  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(CHEIE_CONV) || '[]'); if (Array.isArray(v)) setMsgs(v) } catch {} }, [])
+  // „gata” e stare (nu ref): salvarea de mai jos asteapta randarea cu modul + conversatia incarcate - altfel prima rulare
+  // ar scrie conversatia goala peste cea a modului General cand ultimul mod folosit a fost Facturi
+  const [convGata, setConvGata] = useState(false)
+  useEffect(() => {
+    let m: Mod = 'general'; try { if (localStorage.getItem(CHEIE_MOD) === 'facturi') m = 'facturi' } catch {}
+    try { const v = JSON.parse(localStorage.getItem(cheieConv(m)) || '[]'); if (Array.isArray(v)) setMsgs(v) } catch {}
+    setMod(m); setConvGata(true)
+  }, [])
   // mesajele „din oficiu” (reamintiri programate, încasările zilei - setari „agent_inbox”, scrise de cron): punct roșu pe
   // buton cât timp sunt necitite; la deschidere intră în conversație, o singură dată pe dispozitiv
   const [inboxNou, setInboxNou] = useState<{ id: string; text: string; la: string }[]>([])
@@ -209,7 +307,7 @@ export default function Agent() {
     try { const v = JSON.parse(localStorage.getItem(CHEIE_INBOX_VAZUT) || '[]'); localStorage.setItem(CHEIE_INBOX_VAZUT, JSON.stringify([...(Array.isArray(v) ? v : []), ...inboxNou.map(x => x.id)].slice(-200))) } catch {}
     setInboxNou([])
   }, [open, inboxNou])
-  useEffect(() => { try { localStorage.setItem(CHEIE_CONV, JSON.stringify(msgs.slice(-60))) } catch {} }, [msgs])
+  useEffect(() => { if (convGata) try { localStorage.setItem(cheieConv(mod), JSON.stringify(msgs.slice(-60))) } catch {} }, [msgs, mod, convGata])
   useEffect(() => { if (open) setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 60) }, [msgs, open, loading])
   // contextul: ultima rezervare deschisa pe ecran (formular / calendar) - trimis de RezervareModal si Calendar
   useEffect(() => {
@@ -221,19 +319,32 @@ export default function Agent() {
   })
 
   async function trimite(text?: string) {
-    const imgs = text == null ? atasate : []
-    const t = ((text ?? input).trim()) || (imgs.length ? 'Procesează capturile atașate (rezervare nouă din Airbnb / Booking / buletin, sau mesajul unui oaspete că pleacă)' : '')
+    const imgs = text == null && mod === 'general' ? atasate : []
+    const fis = text == null && mod === 'facturi' ? fisiereFact : []
+    const t = ((text ?? input).trim()) || (imgs.length ? 'Procesează capturile atașate (rezervare nouă din Airbnb / Booking / buletin, sau mesajul unui oaspete că pleacă)' : fis.length ? `Adaugă ${fis.length === 1 ? 'factura atașată' : 'facturile atașate'}` : '')
     if (!t || loading || pregatesc) return
-    setInput(''); setAtasate([])
+    setInput(''); setAtasate([]); setFisiereFact([])
     const mini = imgs.length ? (await Promise.all(imgs.map(c => miniatura(c)))).filter(Boolean) : undefined
-    const nou: Msg[] = [...msgs, { role: 'user', content: t, ts: Date.now(), ...(mini?.length ? { imagini: mini } : {}) }]
-    setMsgs(nou); setLoading(true)
+    setLoading(true)
+    let facturiNoi: FacturaAtasata[] | undefined
+    if (fis.length) {
+      // intai fisierele: citite + urcate in „Facturi”; abia apoi intrebarea catre Asistent (cu datele citite)
+      setMsgs(m => [...m, { role: 'user', content: t, ts: Date.now(), facturi: fis.map(f => ({ nume_fisier: f.file.name, fisier_url: null })) }])
+      const apts = aptsFact.length ? aptsFact : await incarcaApts()
+      facturiNoi = []
+      for (let i = 0; i < fis.length; i++) { setPasIncarcare(`Citesc factura ${fis.length > 1 ? `${i + 1}/${fis.length} ` : ''}„${fis[i].file.name}”…`); facturiNoi.push(await citesteFactura(fis[i].file, apts)) }
+      setPasIncarcare('')
+    }
+    const nou: Msg[] = [...msgs, { role: 'user', content: t, ts: Date.now(), ...(mini?.length ? { imagini: mini } : {}), ...(facturiNoi ? { facturi: facturiNoi } : {}) }]
+    setMsgs(nou)
     window.dispatchEvent(new CustomEvent('observator:eveniment', { detail: { tip: 'agent', tinta: t.slice(0, 300), detalii: { context: ctx?.rezervare_nume || null } } }))
     try {
       // istoricul pentru AI: textul + starea cardurilor (ca sa stie ce s-a confirmat / renuntat)
       // imaginile intregi pleaca doar cu mesajul curent; in istoric ramane doar mentiunea lor
-      const mesaje = nou.map((m, i) => ({ role: m.role, content: m.content + (m.imagini?.length && i < nou.length - 1 ? `\n[a atașat ${m.imagini.length} capturi — deja citite]` : '') + (m.cards?.length ? '\n' + m.cards.map(c => `[card ${c.tip}${c.actiune ? ' ' + c.actiune : ''}: ${c.titlu || ''} — ${c.stare || 'afișat'}${c.info ? ' · ' + c.info : ''}]`).join('\n') : '') }))
-      const res = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mesaje, context: { pagina: pathname, ...(ctx || {}) }, imagini: imgs.map(c => ({ base64Data: c.base64Data, mimeType: c.mimeType })) }) })
+      const mesaje = nou.map((m, i) => ({ role: m.role, content: m.content + (m.imagini?.length && i < nou.length - 1 ? `\n[a atașat ${m.imagini.length} capturi — deja citite]` : '') + (m.facturi?.length ? `\n[a atașat ${m.facturi.length === 1 ? 'factura' : m.facturi.length + ' facturi'}: ${m.facturi.map(f => f.nume_fisier).join(', ')}]` : '') + (m.cards?.length ? '\n' + m.cards.map(c => `[card ${c.tip}${c.actiune ? ' ' + c.actiune : ''}: ${c.titlu || ''} — ${c.stare || 'afișat'}${c.info ? ' · ' + c.info : ''}]`).join('\n') : '') }))
+      const res = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mesaje, context: { pagina: pathname, mod, ...(mod === 'general' && ctx ? ctx : {}) }, imagini: imgs.map(c => ({ base64Data: c.base64Data, mimeType: c.mimeType })),
+        // toate facturile atasate in conversatie, in ordine (#1, #2…) - Asistentul le propune dupa numar
+        facturi: mod === 'facturi' ? nou.flatMap((m, i) => (m.facturi || []).map(f => ({ ...f, trimisa_acum: i === nou.length - 1 }))) : [] }) })
       const j = await res.json()
       if (!j.ok) setMsgs(m => [...m, { role: 'assistant', content: '⚠ ' + (j.error || 'Eroare'), ts: Date.now(), nota: true }])
       else setMsgs(m => [...m, { role: 'assistant', content: j.reply || (j.cards?.length ? 'Ți-am pregătit mai jos:' : '…'), cards: (j.cards || []).map((c: Card) => c.tip === 'actiune' ? { ...c, stare: 'asteapta' } : c), ts: Date.now() }])
@@ -252,7 +363,7 @@ export default function Agent() {
       const { text, undo } = await executaCard(c, fortat)
       const jid = Math.random().toString(36).slice(2, 10)
       const j = await citesteJurnal()
-      await scrieJurnal([{ id: jid, ts: Date.now(), actiune: c.actiune, titlu: c.titlu, descriere: (c.randuri || []).map((r: any[]) => `${r[0]}: ${r[1] ? r[1] + ' → ' : ''}${r[2]}`).join(' · '), undo }, ...j])
+      await scrieJurnal([{ id: jid, ts: Date.now(), actiune: c.actiune, titlu: c.titlu, descriere: c.actiune === 'factura_noua' ? text : (c.randuri || []).map((r: any[]) => `${r[0]}: ${r[1] ? r[1] + ' → ' : ''}${r[2]}`).join(' · '), undo }, ...j])
       actualizeazaCard(mi, ci, { stare: 'gata', info: text.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1'), jurnalId: jid })
       setMsgs(ms => [...ms, { role: 'assistant', content: `✓ Gata: ${text}.`, ts: Date.now(), nota: true }])
       // dupa plecare: recomandarea de a trimite mesajul de multumire (cerut direct: „când se setează check-out-ul făcut,
@@ -269,9 +380,113 @@ export default function Agent() {
       }
       window.dispatchEvent(new CustomEvent('rezervari:modificate'))
     } catch (e: any) {
-      actualizeazaCard(mi, ci, { stare: 'eroare', info: e.message })
+      actualizeazaCard(mi, ci, { stare: 'eroare', info: e.message, ...(e.blocat ? { blocat: true } : {}) })
     }
     setBusy(null)
+  }
+
+  // lista de facturi cu bife: „Marchează plătite” direct din card (cu „Anulează” dupa)
+  async function platesteDinLista(mi: number, ci: number) {
+    const c = msgs[mi].cards![ci], sel: string[] = c.sel || []
+    if (!sel.length) return
+    const k = `${mi}-${ci}`; setBusy(k)
+    try {
+      const { text, undo } = await marcheazaPlatite(sel, aziRo())
+      const jid = Math.random().toString(36).slice(2, 10)
+      const ales = (c.items || []).filter((x: any) => sel.includes(x.id))
+      const j = await citesteJurnal()
+      await scrieJurnal([{ id: jid, ts: Date.now(), actiune: 'plata_facturi', titlu: 'Facturi marcate plătite', descriere: ales.map((x: any) => `${x.ce} ${lei(x.valoare)} lei`).join(' · '), undo }, ...j])
+      actualizeazaCard(mi, ci, { platite: [...(c.platite || []), ...sel], sel: [], jurnalIds: [...(c.jurnalIds || []), jid], undos: [...(c.undos || []), undo], eroare: null })
+      setMsgs(ms => [...ms, { role: 'assistant', content: `✓ Gata: ${text}: ${ales.map((x: any) => x.ce).join(', ')}.`, ts: Date.now(), nota: true }])
+    } catch (e: any) { actualizeazaCard(mi, ci, { eroare: e.message }) }
+    setBusy(null)
+  }
+  async function anuleazaListaPlata(mi: number, ci: number) {
+    // datele de anulare sunt tinute in card (nu depinde de jurnal); jurnalul doar se marcheaza „anulat”
+    const c = msgs[mi].cards![ci], ids: string[] = c.jurnalIds || [], undos: any[] = c.undos || []
+    const k = `${mi}-${ci}`; setBusy(k)
+    try {
+      for (const u of undos) await anuleazaActiune(u)
+      const j = await citesteJurnal()
+      if (j.some(x => ids.includes(x.id))) await scrieJurnal(j.map(x => ids.includes(x.id) ? { ...x, anulat: true } : x))
+      actualizeazaCard(mi, ci, { platite: [], jurnalIds: [], undos: [], eroare: null })
+      setMsgs(ms => [...ms, { role: 'assistant', content: '↺ Am readus facturile la „de plată”.', ts: Date.now(), nota: true }])
+    } catch (e: any) { actualizeazaCard(mi, ci, { eroare: e.message }) }
+    setBusy(null)
+  }
+
+  function cardFacturi(c: Card, mi: number, ci: number) {
+    const k = `${mi}-${ci}`, sel: string[] = c.sel || [], platite: string[] = c.platite || [], azi = aziRo()
+    const items: any[] = c.items || []
+    const deSel = items.filter(x => !platite.includes(x.id))
+    const totalSel = items.filter(x => sel.includes(x.id)).reduce((s, x) => s + Number(x.valoare), 0)
+    const comuta = (id: string) => actualizeazaCard(mi, ci, { sel: sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id] })
+    const grupe = [
+      { t: 'Restante', f: (x: any) => x.scadenta && x.scadenta < azi, cul: '#F87171' },
+      { t: 'Scad în 7 zile', f: (x: any) => x.scadenta >= azi && x.zile != null && x.zile <= 7, cul: '#FCD34D' },
+      { t: 'Mai târziu', f: (x: any) => x.zile == null || x.zile > 7, cul: 'rgba(159,215,255,0.6)' },
+    ]
+    return (
+      <div key={ci} data-card-facturi style={{ marginTop: 8, borderRadius: 14, border: '1px solid rgba(159,215,255,0.18)', background: 'rgba(14,27,48,0.85)', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderBottom: '1px solid rgba(159,215,255,0.08)' }}>
+          <Receipt size={15} color="#7BC8FF" /><span style={{ fontSize: 13, fontWeight: 800, color: '#FFFFFF', flex: 1 }}>{c.titlu}</span>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(186,214,255,0.7)' }}>{deSel.length} · {lei(deSel.reduce((s, x) => s + Number(x.valoare), 0))} lei</span>
+        </div>
+        <div style={{ maxHeight: 320, overflowY: 'auto', padding: '4px 0' }}>
+          {grupe.map(g => { const l = items.filter(g.f); if (!l.length) return null
+            return <div key={g.t}>
+              <div style={{ padding: '6px 12px 2px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: g.cul }}>{g.t} · {l.length}</div>
+              {l.map(x => { const pl = platite.includes(x.id), bif = sel.includes(x.id)
+                return <label key={x.id} data-factura-rand={x.id} style={{ display: 'grid', gridTemplateColumns: '18px 1fr auto', gap: 8, alignItems: 'center', padding: '5px 12px', cursor: pl ? 'default' : 'pointer', opacity: pl ? 0.55 : 1, background: bif ? 'rgba(74,222,128,0.07)' : 'transparent' }}>
+                  {pl ? <Check size={14} color="#4ADE80" /> : <input type="checkbox" checked={bif} onChange={() => comuta(x.id)} style={{ accentColor: '#22C55E', width: 14, height: 14, margin: 0 }} />}
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#E8F4FF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: pl ? 'line-through' : 'none' }}>{x.ce}</span>
+                    <span style={{ fontSize: 11, color: pl ? '#4ADE80' : g.cul }}>{pl ? 'plătită' : x.zile < 0 ? `scadența ${ziScurt(x.scadenta)} · de ${-x.zile} ${-x.zile === 1 ? 'zi' : 'zile'}` : x.zile === 0 ? 'scadența azi' : `scadența ${ziScurt(x.scadenta)}`}</span>
+                    {x.fisier_url && <a href={x.fisier_url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ marginLeft: 8, fontSize: 11, color: '#7BC8FF', textDecoration: 'none' }}><FileText size={10} style={{ verticalAlign: -1 }} /> factura</a>}
+                  </span>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: '#FFFFFF', fontVariantNumeric: 'tabular-nums' }}>{lei(x.valoare)} lei</span>
+                </label> })}
+            </div> })}
+        </div>
+        {c.eroare && <div style={{ padding: '0 12px 6px', fontSize: 12, color: '#F87171' }}>⚠ {c.eroare}</div>}
+        <div style={{ display: 'flex', gap: 6, padding: '8px 12px 11px', borderTop: '1px solid rgba(159,215,255,0.08)', flexWrap: 'wrap' }}>
+          <button data-marcheaza-platite disabled={!sel.length || busy === k} onClick={() => platesteDinLista(mi, ci)} style={{ ...btn(sel.length ? 'linear-gradient(135deg,#22C55E,#16A34A)' : 'rgba(255,255,255,0.04)', sel.length ? '#FFFFFF' : 'rgba(214,228,244,0.4)', 'transparent'), flex: 1, cursor: sel.length ? 'pointer' : 'default' }}>
+            {busy === k ? <Loader2 size={13} className="ag-spin" /> : <Check size={14} />} {sel.length ? `Marchează plătite (${sel.length} · ${lei(totalSel)} lei)` : 'Bifează ce ai plătit'}</button>
+          {deSel.length > 1 && <button onClick={() => actualizeazaCard(mi, ci, { sel: sel.length === deSel.length ? [] : deSel.map(x => x.id) })} style={btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)')}>{sel.length === deSel.length ? 'Niciuna' : 'Toate'}</button>}
+          {platite.length > 0 && <button data-anuleaza-platite disabled={busy === k} onClick={() => anuleazaListaPlata(mi, ci)} style={btn('transparent', '#FCD34D', 'rgba(245,158,11,0.35)')}><RotateCcw size={12} /> Anulează</button>}
+        </div>
+      </div>
+    )
+  }
+
+  // campurile editabile ale unei facturi noi (apartament, suma, scadenta, stare) - inainte de „Confirmă”
+  function campuriFactura(c: Card, mi: number, ci: number) {
+    const p = c.payload || {}, poate = c.stare === 'asteapta' || c.stare === 'eroare'
+    const set = (patch: any) => actualizeazaCard(mi, ci, { payload: { ...p, ...patch } })
+    const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, border: '1px solid rgba(159,215,255,0.2)', background: 'rgba(5,12,24,0.6)', color: '#E8F4FF', fontSize: 12.5, fontFamily: 'inherit', outline: 'none', colorScheme: 'dark' }
+    const rand = (et: string, el: ReactNode) => <div style={{ display: 'grid', gridTemplateColumns: '78px 1fr', gap: 8, alignItems: 'center', fontSize: 12.5 }}><span style={{ color: 'rgba(159,215,255,0.5)' }}>{et}</span>{el}</div>
+    const apt = aptsFact.find(a => a.id === p.apartament_id)
+    if (!poate) return <>
+      {rand('Apartament', <span style={{ color: '#E8F4FF', fontWeight: 600 }}>{apt ? `${apt.nota ? apt.nota + ' · ' : ''}${apt.nume}` : '—'}</span>)}
+      {rand('Sumă', <span style={{ color: '#E8F4FF', fontWeight: 600 }}>{lei(Number(p.valoare) || 0)} lei</span>)}
+      {rand('Stare', <span style={{ color: p.platita ? '#4ADE80' : '#FCD34D', fontWeight: 700 }}>{p.platita ? 'Plătită' : `De plată · scadența ${ziScurt(p.scadenta)}`}</span>)}
+    </>
+    return <div data-factura-campuri style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+      {rand('Apartament', <select data-factura-apt value={p.apartament_id || ''} onChange={e => set({ apartament_id: e.target.value })} style={{ ...inp, borderColor: p.apartament_id ? 'rgba(159,215,255,0.2)' : 'rgba(245,158,11,0.6)' }}>
+        <option value="">— alege —</option>
+        {aptsFact.map(a => <option key={a.id} value={a.id}>{a.nota ? a.nota + ' · ' : ''}{a.nume}{a.status && a.status !== 'activ' ? ' (inactiv)' : ''}</option>)}
+      </select>)}
+      {rand('Categorie', <select data-factura-cat value={p.categorie} onChange={e => set({ categorie: e.target.value })} style={inp}>{CATEGORII_FACTURA.map(k => <option key={k} value={k}>{ETICHETA_CATEGORIE[k]}</option>)}</select>)}
+      {rand('Sumă (lei)', <input data-factura-suma inputMode="decimal" value={String(p.valoare ?? '')} onChange={e => set({ valoare: e.target.value })} style={inp} />)}
+      {rand('Scadența', <input data-factura-scadenta type="date" value={p.scadenta || ''} onChange={e => set({ scadenta: e.target.value })} style={inp} />)}
+      {rand('Stare', <div style={{ display: 'flex', gap: 4 }}>
+        {[[false, 'De plată', '#FCD34D'], [true, 'Plătită', '#4ADE80']].map(([v, l, cul]) => { const a = !!p.platita === v
+          return <button key={String(v)} data-factura-stare={v ? 'platita' : 'de_plata'} onClick={() => set({ platita: v, data_plata: v ? (p.data_plata || aziRo()) : null })} style={{ flex: 1, padding: '5px 8px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: `1px solid ${a ? cul : 'rgba(159,215,255,0.18)'}`, background: a ? `${cul}22` : 'transparent', color: a ? (cul as string) : 'rgba(214,228,244,0.65)' }}>{l as string}</button> })}
+      </div>)}
+      {p.platita && rand('Plătită pe', <input type="date" value={p.data_plata || ''} max={aziRo()} onChange={e => set({ data_plata: e.target.value })} style={inp} />)}
+      {p.fisier_url && rand('Fișier', <a href={p.fisier_url} target="_blank" rel="noreferrer" style={{ color: '#7BC8FF', fontSize: 12.5, textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><FileText size={11} style={{ verticalAlign: -1 }} /> {p.nume_fisier || 'factura'}</a>)}
+      {!p.platita && <div style={{ fontSize: 11.5, color: 'rgba(186,214,255,0.6)', lineHeight: 1.4 }}>⏰ Primești reamintire cu 3 zile înainte și în ziua scadenței, până o marchezi plătită.</div>}
+    </div>
   }
 
   async function anuleaza(jid: string, mi?: number, ci?: number) {
@@ -318,6 +533,7 @@ export default function Agent() {
           {c.stare === 'anulat' && <span style={{ fontSize: 11, fontWeight: 700, color: '#FCD34D' }}>↺ anulat</span>}
         </div>
         <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {c.actiune === 'factura_noua' && campuriFactura(c, mi, ci)}
           {(c.randuri || []).map((r: any[], i: number) => (
             <div key={i} style={{ display: 'grid', gridTemplateColumns: '78px 1fr', gap: 8, fontSize: 12.5 }}>
               <span style={{ color: 'rgba(159,215,255,0.5)' }}>{r[0]}</span>
@@ -395,14 +611,20 @@ export default function Agent() {
             <div style={{ width: 34, height: 34, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg,#38BDF8,#8B5CF6)' }}><Sparkles size={17} color="#fff" /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#FFFFFF' }}>Asistent AB Homes</div>
-              <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)' }}>vede rezervările, disponibilitatea, mesajele · acțiunile cer confirmare</div>
+              <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)' }}>{mod === 'facturi' ? 'facturi de plată, plăți, scadențe · acțiunile cer confirmare' : 'vede rezervările, disponibilitatea, mesajele · acțiunile cer confirmare'}</div>
             </div>
             <button onClick={deschideJurnal} title="Jurnal acțiuni" style={{ ...btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)'), padding: 7 }}><History size={14} /></button>
             <button onClick={() => { if (msgs.length) setMsgs([]) }} title="Conversație nouă" style={{ ...btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)'), padding: 7 }}><Trash2 size={14} /></button>
             <button onClick={() => setOpen(false)} title="Închide" style={{ ...btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)'), padding: 7 }}><X size={14} /></button>
           </div>
 
-          {ctx && (
+          <div data-agent-moduri style={{ display: 'flex', gap: 4, padding: '7px 14px', borderBottom: '1px solid rgba(124,155,255,0.15)', background: 'rgba(10,19,34,0.9)' }}>
+            {([['general', 'General', Sparkles], ['facturi', 'Facturi', Receipt]] as [Mod, string, any][]).map(([k, l, Ic]) => { const a = mod === k
+              return <button key={k} data-agent-mod={k} aria-pressed={a} onClick={() => schimbaMod(k)} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px', borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                border: `1px solid ${a ? 'rgba(124,155,255,0.55)' : 'rgba(159,215,255,0.14)'}`, background: a ? 'linear-gradient(135deg,rgba(37,99,235,0.35),rgba(124,58,237,0.35))' : 'transparent', color: a ? '#FFFFFF' : 'rgba(214,228,244,0.6)' }}><Ic size={13} /> {l}</button> })}
+          </div>
+
+          {ctx && mod === 'general' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', fontSize: 11.5, color: '#C4B5FD', background: 'rgba(139,92,246,0.08)', borderBottom: '1px solid rgba(139,92,246,0.15)' }}>
               <Pin size={12} /> <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Rezervarea de pe ecran: <b>{ctx.rezervare_nume || ctx.rezervare_id.slice(0, 8)}</b></span>
               <button onClick={() => setCtx(null)} title="Nu mai folosi această rezervare" style={{ border: 'none', background: 'none', color: 'rgba(196,181,253,0.7)', cursor: 'pointer', padding: 0 }}><X size={12} /></button>
@@ -429,6 +651,15 @@ export default function Agent() {
                   </div>
                 ))}
               </>
+            ) : msgs.length === 0 && mod === 'facturi' ? (
+              <div data-facturi-gol style={{ margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: '#FFFFFF' }}>🧾 Facturi</div>
+                <div style={{ fontSize: 12.5, color: 'rgba(186,214,255,0.65)', lineHeight: 1.5 }}>Îți spun ce ai de plătit și ce e restant, marchez plătite facturile pe care le bifezi sau mi le spui („am plătit gazul la HD02”) și salvez facturi noi: atașează-le cu 📎 (PDF sau poză) și spune-mi la ce apartament sunt și dacă sunt plătite. Pentru cele de plată primești reamintire la scadență.</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  {SUGESTII_FACTURI.map(s => <button key={s} onClick={() => trimite(s)} style={{ ...btn('rgba(124,155,255,0.08)', '#C7D2FE', 'rgba(124,155,255,0.25)'), justifyContent: 'flex-start', fontWeight: 600 }}>{s}</button>)}
+                  <button onClick={() => fileRef.current?.click()} style={{ ...btn('rgba(74,222,128,0.08)', '#86EFAC', 'rgba(74,222,128,0.3)'), justifyContent: 'flex-start', fontWeight: 600 }}><Paperclip size={13} /> Adaugă o factură (PDF sau poză)</button>
+                </div>
+              </div>
             ) : msgs.length === 0 ? (
               <div style={{ margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ fontSize: 15, fontWeight: 800, color: '#FFFFFF' }}>Salut! Cu ce te ajut?</div>
@@ -444,6 +675,7 @@ export default function Agent() {
                   background: m.role === 'user' ? 'linear-gradient(135deg,#2563EB,#4F46E5)' : m.nota ? 'rgba(124,155,255,0.08)' : 'transparent',
                   color: m.role === 'user' ? '#FFFFFF' : m.nota ? '#C7D2FE' : 'rgba(232,244,255,0.92)', whiteSpace: m.role === 'user' ? 'pre-wrap' : undefined }}>
                   {m.role === 'user' && m.imagini?.length ? <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>{m.imagini.map((src, k) => <img key={k} src={src} alt="" style={{ width: 46, height: 64, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: '1px solid rgba(255,255,255,0.35)' }} />)}</div> : null}
+                  {m.role === 'user' && m.facturi?.length ? <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>{m.facturi.map((f, k) => <span key={k} data-factura-atasata title={f.eroare || ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 7, fontSize: 11.5, background: 'rgba(255,255,255,0.14)', border: `1px solid ${f.eroare ? 'rgba(248,113,113,0.7)' : 'rgba(255,255,255,0.3)'}`, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><FileText size={11} /> {f.nume_fisier}{f.eroare ? ' ⚠' : ''}</span>)}</div> : null}
                   {m.role === 'user' ? m.content : <Text t={m.content} onRez={setRezDeschisa} />}
                 </div>
                 {m.role === 'assistant' && !m.nota && m.content.length > 3 && <div style={{ marginTop: 4, opacity: 0.75 }}><Copiaza mic eticheta="Copiază tot" v={m.content.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1: $2')} /></div>}
@@ -451,20 +683,32 @@ export default function Agent() {
                   const lista = (m.cards || []).map((c, ci) => ({ c, ci })).filter(x => x.c.actiune === 'eliberare' && x.c.stare === 'asteapta' && !x.c.blocat)
                   return lista.length >= 2 ? <button data-confirma-toate disabled={!!busy} onClick={async () => { for (const x of lista) await confirma(mi, x.ci) }} style={{ ...btn('linear-gradient(135deg,#22C55E,#16A34A)', '#FFFFFF', 'transparent'), marginTop: 8, width: '100%' }}>{busy ? <Loader2 size={13} className="ag-spin" /> : <Check size={14} />} Confirmă toate plecările ({lista.length})</button> : null
                 })()}
-                {m.cards?.map((c, ci) => c.tip === 'actiune' ? cardActiune(c, mi, ci)
+                {m.cards?.map((c, ci) => c.tip === 'facturi' ? cardFacturi(c, mi, ci)
+                  : c.tip === 'actiune' ? cardActiune(c, mi, ci)
                   : c.tip === 'mesaj' ? cardMesaj(c, mi, ci)
                   : c.tip === 'confirmare' ? <button key={ci} onClick={() => setConfId(c.rezervare_id)} style={{ ...btn('linear-gradient(135deg,rgba(37,99,235,0.2),rgba(124,58,237,0.2))', '#7DD3FC', 'rgba(56,189,248,0.4)'), marginTop: 8, width: '100%' }}>✦ Deschide confirmarea pentru {c.titlu} (poză / PDF)</button>
                   : null)}
               </div>
             ))}
-            {loading && <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'rgba(186,214,255,0.6)' }}><Loader2 size={14} className="ag-spin" /> Mă uit în sistem…</div>}
+            {loading && <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'rgba(186,214,255,0.6)' }}><Loader2 size={14} className="ag-spin" /> {pasIncarcare || 'Mă uit în sistem…'}</div>}
             <div ref={endRef} />
           </div>
 
           {/* intrare */}
           {!jurnal && (
             <div style={{ borderTop: '1px solid rgba(124,155,255,0.15)' }}>
-            {(atasate.length > 0 || pregatesc) && (
+            {mod === 'facturi' && fisiereFact.length > 0 && (
+              <div data-facturi-atasate style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '8px 10px 0', overflowX: 'auto' }}>
+                {fisiereFact.map((f, k) => (
+                  <span key={f.url} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 6px 5px 9px', borderRadius: 8, fontSize: 11.5, color: '#E8F4FF', background: 'rgba(124,155,255,0.1)', border: '1px solid rgba(124,155,255,0.35)', maxWidth: 200 }}>
+                    <FileText size={12} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.file.name}</span>
+                    <button onClick={() => setFisiereFact(a => a.filter((_, j) => j !== k))} title="Scoate" style={{ border: 'none', background: 'none', color: 'rgba(214,228,244,0.7)', cursor: 'pointer', padding: '0 2px', fontSize: 13 }}>×</button>
+                  </span>
+                ))}
+                <span style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)', whiteSpace: 'nowrap' }}>scrie la ce apartament e și dacă e plătită</span>
+              </div>
+            )}
+            {mod === 'general' && (atasate.length > 0 || pregatesc) && (
               <div data-atasate style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '8px 10px 0', overflowX: 'auto' }}>
                 {atasate.map((c, k) => (
                   <div key={c.url} style={{ position: 'relative', flexShrink: 0, width: 46, height: 64, borderRadius: 7, overflow: 'hidden', border: '1px solid rgba(124,155,255,0.4)' }}>
@@ -477,14 +721,14 @@ export default function Agent() {
               </div>
             )}
             <div style={{ padding: 10, display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-              <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; adaugaImagini(f) }} />
-              <button onClick={() => fileRef.current?.click()} title="Atașează capturi (Airbnb, Booking, buletin) — sau lipește-le cu Cmd+V în câmpul de text" style={{ ...btn('transparent', 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)'), padding: 10 }}><Paperclip size={16} /></button>
-              <textarea ref={inpRef} value={input} onChange={e => setInput(e.target.value)} rows={1} placeholder={atasate.length ? 'ex. creează rezervare, N32, 3–5 nov., 600 lei' : 'Întreabă sau cere ceva…'}
-                onPaste={e => { const f = Array.from(e.clipboardData?.files || []).filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); adaugaImagini(f) } }}
+              <input ref={fileRef} type="file" accept={mod === 'facturi' ? 'image/*,application/pdf,.pdf' : 'image/*'} multiple style={{ display: 'none' }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; adaugaImagini(f) }} />
+              <button onClick={() => fileRef.current?.click()} title={mod === 'facturi' ? 'Atașează facturi (PDF sau poză) — sau lipește-le cu Cmd+V' : 'Atașează capturi (Airbnb, Booking, buletin) — sau lipește-le cu Cmd+V în câmpul de text'} style={{ ...btn('transparent', 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)'), padding: 10 }}><Paperclip size={16} /></button>
+              <textarea ref={inpRef} value={input} onChange={e => setInput(e.target.value)} rows={1} placeholder={mod === 'facturi' ? (fisiereFact.length ? 'ex. e la L99, plătită' : 'ex. ce am de plătit? / am plătit gazul la HD02') : atasate.length ? 'ex. creează rezervare, N32, 3–5 nov., 600 lei' : 'Întreabă sau cere ceva…'}
+                onPaste={e => { const f = Array.from(e.clipboardData?.files || []).filter(x => x.type.startsWith('image/') || (mod === 'facturi' && x.type === 'application/pdf')); if (f.length) { e.preventDefault(); adaugaImagini(f) } }}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); trimite() } }}
                 style={{ flex: 1, resize: 'none', maxHeight: 120, padding: '10px 12px', borderRadius: 12, border: '1px solid rgba(124,155,255,0.25)', background: 'rgba(14,27,48,0.8)', color: '#FFFFFF', fontSize: 13.5, fontFamily: 'inherit', outline: 'none', lineHeight: 1.4 }} />
               <button onClick={voce} title="Dictează" style={{ ...btn(listening ? 'rgba(239,68,68,0.2)' : 'transparent', listening ? '#F87171' : 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)'), padding: 10 }}><Mic size={16} /></button>
-              <button onClick={() => trimite()} disabled={loading || pregatesc || (!input.trim() && !atasate.length)} title="Trimite" style={{ ...btn('linear-gradient(135deg,#2563EB,#7C3AED)', '#FFFFFF', 'transparent'), padding: 10, opacity: loading || (!input.trim() && !atasate.length) ? 0.5 : 1 }}><Send size={16} /></button>
+              <button onClick={() => trimite()} disabled={loading || pregatesc || (!input.trim() && !atasate.length && !fisiereFact.length)} title="Trimite" style={{ ...btn('linear-gradient(135deg,#2563EB,#7C3AED)', '#FFFFFF', 'transparent'), padding: 10, opacity: loading || (!input.trim() && !atasate.length && !fisiereFact.length) ? 0.5 : 1 }}><Send size={16} /></button>
             </div>
             </div>
           )}

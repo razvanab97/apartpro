@@ -5,6 +5,7 @@ import { agregaActivitate } from '@/lib/analizaActivitate'
 import { MSG_RECENZIE_FB } from '@/lib/sugestii'
 import { cursRezervareServer, cursServer } from '@/lib/cursBnr'
 import { adaugaReamintire, citesteReamintiri, stergeReamintire } from '@/lib/reamintiri'
+import { CATEGORII_FACTURA, ETICHETA_CATEGORIE, SELECT_PLATA, citestePlatiNeplatite, colDinFactura, ePlatita, etichetaPlata, nrDinNota, scadentaRand, validNr, zileIntre, plusZile as plusZileF, type RandPlata } from '@/lib/facturiPlata'
 // moneda ceruta de utilizator (EUR / USD / GBP / RON) sau '' daca n-a spus
 const monedaArg = (v: any) => { const m = String(v || '').trim().toUpperCase().replace('€', 'EUR').replace(/^EURO?S?$/, 'EUR').replace(/^LEI$/, 'RON'); return ['RON', 'EUR', 'USD', 'GBP'].includes(m) ? m : '' }
 
@@ -152,6 +153,25 @@ const TOOLS = [
   }, ['data', 'text']),
   fn('lista_reamintiri', 'Reamintirile programate care n-au fost încă trimise.'),
   fn('sterge_reamintire', 'Șterge o reamintire programată (după id-ul din lista_reamintiri).', { id: S('id') }, ['id']),
+  fn('facturi_de_plata', 'Facturile și plățile NEPLĂTITE (utilități, asociație, chirii, internet, taxe — din Cheltuieli), cu scadența și restantele. Afișează un card cu bife din care utilizatorul le poate marca plătite. Folosește-l pentru „ce am de plătit / ce facturi sunt restante / ce scade săptămâna asta”.', {
+    apartament: S('cod / nume apartament (opțional)'), pana_la: S('YYYY-MM-DD — doar cele cu scadența până la această dată (implicit azi + 31 de zile; restantele apar mereu)'),
+    doar_restante: { type: 'boolean', description: 'true = doar cele cu scadența trecută' },
+  }),
+  fn('cauta_facturi', 'Caută facturi / plăți (plătite sau nu) după apartament, furnizor / text, perioadă. Întoarce id-urile pentru propune_plata_facturi.', {
+    text: S('furnizor, categorie sau nr. factură, ex. „E.ON gaz”, „Urbica”, „internet” (opțional)'), apartament: S('cod / nume apartament (opțional)'),
+    status: S('de_plata | platite | toate (implicit toate)'), de_la: S('YYYY-MM-DD scadența de la (opțional)'), pana_la: S('YYYY-MM-DD scadența până la (opțional)'), limita: N('max rezultate, implicit 20'),
+  }),
+  fn('propune_plata_facturi', 'PROPUNE marcarea uneia sau mai multor facturi / plăți ca PLĂTITE (utilizatorul confirmă). id-urile vin din facturi_de_plata / cauta_facturi.', {
+    ids: { type: 'array', items: { type: 'string' }, description: 'id-urile facturilor plătite' }, data_plata: S('YYYY-MM-DD, implicit azi'),
+  }, ['ids']),
+  fn('propune_factura_noua', 'PROPUNE salvarea unei facturi (atașată ca fișier sau dictată) la un apartament, ca plătită sau de plată (utilizatorul confirmă și poate corecta în card apartamentul, suma, scadența, starea). Dacă există deja plata lunii fără factură (ex. Internet / Chirie din Cheltuieli), factura se leagă de ea.', {
+    fisier: N('numărul facturii atașate (#1, #2…) din lista „FACTURI ATAȘATE” (opțional dacă e dictată)'), luna: N('la Royal cu mai multe luni într-o captură: indexul lunii din facturi_multiple, de la 1 (opțional)'),
+    apartament: S('cod / nume apartament — din mesajul utilizatorului (are prioritate), altfel lasă gol și se folosește potrivirea automată'),
+    categorie: S('asociatie | eon_curent | eon_gaz | internet | salubris | chirie | alte — doar dacă utilizatorul o spune sau e clar greșită (implicit din factură)'),
+    furnizor: S('opțional'), valoare: N('suma de plată, doar dacă utilizatorul o corectează sau factura e dictată'), scadenta: S('YYYY-MM-DD, doar dacă utilizatorul o spune / factura e dictată'),
+    nr_factura: S('opțional'), perioada: S('opțional, ex. „Octombrie 2026”'),
+    platita: { type: 'boolean', description: 'true dacă utilizatorul spune că e plătită / achitată; false = de plată (implicit)' }, data_plata: S('YYYY-MM-DD, dacă e plătită (implicit azi)'),
+  }),
   fn('propune_anulare', 'PROPUNE anularea unei rezervări (după confirmarea utilizatorului).', { rezervare_id: S('id'), motiv: S('opțional') }, ['rezervare_id']),
   fn('propune_mutare', 'PROPUNE mutarea unei rezervări pe alt apartament și/sau alte date. Verifică singur disponibilitatea.', {
     rezervare_id: S('id'), apartament_nou: S('cod/nume apartament nou (opțional)'), checkin_nou: S('YYYY-MM-DD (opțional)'), checkout_nou: S('YYYY-MM-DD (opțional)'),
@@ -174,9 +194,97 @@ const TOOLS = [
 
 type Card = Record<string, any>
 
-async function executa(name: string, a: any, cards: Card[]): Promise<any> {
+type Env = { facturi: any[] }
+const lista = (r: RandPlata, azi: string) => { const sc = scadentaRand(r); return { id: r.id, ce: etichetaPlata(r), valoare: Number(r.valoare), scadenta: sc, zile: sc ? zileIntre(azi, sc) : null, cu_factura: !!r.fisier_url, nr_factura: validNr(nrDinNota(r.nota)) || undefined } }
+const itemCard = (r: RandPlata, azi: string) => ({ ...lista(r, azi), fisier_url: r.fisier_url || null })
+
+async function executa(name: string, a: any, cards: Card[], env: Env = { facturi: [] }): Promise<any> {
   const azi = aziRO()
   switch (name) {
+    case 'facturi_de_plata': {
+      const pana = ISO.test(a.pana_la || '') ? a.pana_la : plusZileF(azi, 31)
+      let l = await citestePlatiNeplatite(pana)
+      if (a.apartament) { const apt = gasesteApt(await apartamente(true), a.apartament); if (!apt) return { eroare: `Nu găsesc apartamentul „${a.apartament}”` }; l = l.filter(r => r.apartament_id === apt.id) }
+      if (a.doar_restante) l = l.filter(r => scadentaRand(r) < azi)
+      l.sort((x, y) => scadentaRand(x).localeCompare(scadentaRand(y)))
+      const rest = l.filter(r => scadentaRand(r) < azi), sum = (v: RandPlata[]) => Math.round(v.reduce((s, r) => s + Number(r.valoare), 0) * 100) / 100
+      if (l.length) cards.push({ tip: 'facturi', titlu: a.doar_restante ? 'Facturi restante' : `De plată până la ${pana.slice(8, 10)}.${pana.slice(5, 7)}`, items: l.slice(0, 80).map(r => itemCard(r, azi)) })
+      return { numar: l.length, total_lei: sum(l), restante: { numar: rest.length, total_lei: sum(rest) }, urmatoarele: l.filter(r => scadentaRand(r) >= azi).slice(0, 8).map(r => lista(r, azi)),
+        restantele: rest.slice(0, 8).map(r => lista(r, azi)), card_afisat: l.length > 0, nota: 'Lista completă e în card, cu bife pentru „Marchează plătite” — nu o rescrie, doar rezumă (total, restante, ce scade curând).' }
+    }
+    case 'cauta_facturi': {
+      let q = supabase.from('cheltuieli').select(SELECT_PLATA).order('data', { ascending: false }).limit(Math.min(Number(a.limita) || 20, 60))
+      if (a.apartament) { const apt = gasesteApt(await apartamente(true), a.apartament); if (!apt) return { eroare: `Nu găsesc apartamentul „${a.apartament}”` }; q = q.eq('apartament_id', apt.id) }
+      if (a.status === 'de_plata') q = q.not('status', 'in', '(validat,platit)')
+      else if (a.status === 'platite') q = q.in('status', ['validat', 'platit'])
+      if (ISO.test(a.de_la || '')) q = q.gte('data', a.de_la)
+      if (ISO.test(a.pana_la || '')) q = q.lte('data', a.pana_la)
+      const t = curat(a.text).replace(/[%,()]/g, ' ').trim()
+      if (t) {
+        const cat = Object.entries(ETICHETA_CATEGORIE).filter(([, v]) => norm(v).includes(norm(t)) || norm(t).includes(norm(v))).map(([k]) => k)
+        q = q.or([`descriere.ilike.%${t}%`, `nota.ilike.%${t}%`, ...cat.map(c => `categorie.eq.${c}`)].join(','))
+      }
+      const { data, error } = await q
+      if (error) return { eroare: error.message }
+      const rows = (data || []) as any[]
+      const neplatite = rows.filter(r => !ePlatita(r.status) && Number(r.valoare) > 0)
+      if (neplatite.length && a.status !== 'platite') cards.push({ tip: 'facturi', titlu: 'Găsite — neplătite', items: neplatite.map(r => itemCard(r, azi)) })
+      return { gasite: rows.map(r => ({ ...lista(r, azi), platita: ePlatita(r.status), data_plata: r.data_plata || undefined })) }
+    }
+    case 'propune_plata_facturi': {
+      const toateIds = (Array.isArray(a.ids) ? a.ids : []).map(curat).filter(Boolean).slice(0, 60)
+      const ids = toateIds.filter((x: string) => /^[0-9a-f-]{36}$/i.test(x))   // un id stricat ar strica toata cererea (uuid invalid)
+      if (!ids.length) return { eroare: 'Lipsesc id-urile — caută-le cu facturi_de_plata / cauta_facturi' }
+      const { data } = await supabase.from('cheltuieli').select(SELECT_PLATA).in('id', ids)
+      const rows = (data || []) as RandPlata[]
+      const deja = rows.filter(r => ePlatita(r.status)), de = rows.filter(r => !ePlatita(r.status))
+      const lipsa = toateIds.filter((id: string) => !rows.some(r => r.id === id))
+      if (!de.length) return { eroare: deja.length ? 'Sunt deja marcate plătite' : 'Nu găsesc facturile — caută-le din nou' }
+      const zi = ISO.test(a.data_plata || '') && a.data_plata <= azi ? a.data_plata : azi
+      const total = Math.round(de.reduce((s, r) => s + Number(r.valoare), 0) * 100) / 100
+      cards.push({ tip: 'actiune', actiune: 'plata_facturi', titlu: de.length === 1 ? 'Marchează factura plătită' : `Marchează ${de.length} facturi plătite`,
+        randuri: [...de.map(r => [etichetaPlata(r), null, `${Number(r.valoare).toLocaleString('ro-RO')} lei · scad. ${scadentaRand(r).slice(8, 10)}.${scadentaRand(r).slice(5, 7)}`]), ['Total', null, `${total.toLocaleString('ro-RO')} lei`], ['Plătită pe', null, zi]],
+        avertismente: [...(deja.length ? [`${deja.length} erau deja plătite: ${deja.map(etichetaPlata).join(', ')}`] : []), ...(lipsa.length ? [`${lipsa.length} id-uri negăsite`] : [])],
+        payload: { ids: de.map(r => r.id), data_plata: zi } })
+      return { propunere_afisata: true, facturi: de.map(r => lista(r, azi)), total_lei: total }
+    }
+    case 'propune_factura_noua': {
+      const nr = Number(a.fisier) || 0
+      const at = nr ? env.facturi[nr - 1] : null
+      if (nr && !at) return { eroare: `Nu există factura atașată #${nr} — vezi lista FACTURI ATAȘATE` }
+      const ex0 = at?.extras || {}
+      const luni = Array.isArray(ex0.facturi_multiple) ? ex0.facturi_multiple : []
+      const ex = luni.length > 1 && Number(a.luna) >= 1 ? { ...ex0, ...(luni[Number(a.luna) - 1] || {}) } : ex0
+      const apts = await apartamente(true)
+      let apt = a.apartament ? gasesteApt(apts, a.apartament) : null
+      if (a.apartament && !apt) return { eroare: `Nu găsesc apartamentul „${a.apartament}”. Variante: ${apts.map(etApt).join(', ')}` }
+      const auto = !apt && at?.apt_sugerat ? apts.find(x => x.id === at.apt_sugerat) || null : null
+      apt = apt || auto
+      const valoare = Math.round((Number(a.valoare ?? ex.suma_totala) || 0) * 100) / 100
+      const scadenta = ISO.test(a.scadenta || '') ? a.scadenta : ISO.test(ex.data_scadenta || '') ? ex.data_scadenta : azi
+      const categorie = (CATEGORII_FACTURA as readonly string[]).includes(a.categorie) ? a.categorie : colDinFactura(ex.categorieLabel, ex.categorie)
+      const furnizor = curat(a.furnizor) || curat(ex.furnizor) || ETICHETA_CATEGORIE[categorie]
+      const eticheta = ex.categorieLabel && ex.categorieLabel !== 'Alta cheltuiala' ? ex.categorieLabel : ETICHETA_CATEGORIE[categorie]
+      const nrF = validNr(a.nr_factura) || validNr(ex.nr_factura), perioada = curat(a.perioada) || curat(ex.perioada)
+      const platita = a.platita === true
+      const dataPlata = platita ? (ISO.test(a.data_plata || '') && a.data_plata <= azi ? a.data_plata : azi) : null
+      const av: string[] = []
+      if (!valoare) av.push('Nu am citit suma — scrie-o în card')
+      if (!apt) av.push(at?.conflict ? at.conflict : 'Alege apartamentul în card')
+      else if (auto) av.push(`Apartament ales automat după adresa din factură (${etApt(auto)}) — verifică`)
+      if (!ISO.test(a.scadenta || '') && !ISO.test(ex.data_scadenta || '')) av.push('Nu am găsit scadența în factură — am pus azi, corecteaz-o în card')
+      let blocat = false
+      if (apt && nrF) {
+        const { data: d } = await supabase.from('cheltuieli').select('id,valoare,status,data').eq('apartament_id', apt.id).ilike('nota', `%${nrF}%`).limit(1)
+        if (d?.length) { blocat = true; av.push(`Factura ${nrF} e deja salvată la ${apt.nota || apt.nume} (${Number(d[0].valoare).toLocaleString('ro-RO')} lei, ${ePlatita(d[0].status) ? 'plătită' : 'de plată'}, scad. ${d[0].data})`) }
+      }
+      cards.push({ tip: 'actiune', actiune: 'factura_noua', titlu: 'Factură nouă', blocat, editabil: true,
+        randuri: [['Furnizor', null, furnizor], ...(nrF ? [['Nr. factură', null, nrF]] : []), ...(perioada ? [['Perioadă', null, perioada]] : [])],
+        avertismente: av,
+        payload: { apartament_id: apt?.id || '', categorie, valoare, scadenta, platita, data_plata: dataPlata, descriere: `${eticheta} — ${furnizor}`.slice(0, 200),
+          nota: `Factură ${nrF || at?.nume_fisier || 'adăugată din Asistent'} | ${perioada}`.trim().replace(/\|\s*$/, '').trim(), nr_factura: nrF, fisier_url: at?.fisier_url || null, nume_fisier: at?.nume_fisier || null } })
+      return { propunere_afisata: true, apartament: apt ? etApt(apt) : null, apartament_automat: !!auto, valoare, scadenta, categorie, platita, duplicat: blocat, avertismente: av }
+    }
     case 'situatia_zilei': {
       const zi = ISO.test(a.data || '') ? a.data : azi
       const [sos, ple, inCasa, fara, cer, neal] = await Promise.all([
@@ -579,7 +687,26 @@ REGULI:
 12. Linkul unui apartament îl iei ÎNTOTDEAUNA cu site_abhomes (de pe www.abhomesiasi.ro/apartamente/…), niciodată din memorie — linkurile vechi de tip abhomesiasi.ro/apN.html nu mai există. Când utilizatorul dă un link, deschide-l cu citeste_link.
 13. Dacă utilizatorul atașează capturi (Airbnb, Booking, alt site) sau poza unui buletin și cere o rezervare: citește din imagini numele, datele (anul: cea mai apropiată dată viitoare; „Sosește mâine” = mâine), nr. de oaspeți, telefonul, codul rezervării și suma — la Airbnb suma plătită de oaspete („Oaspetele a plătit” → Total), nu câștigul gazdei; din buletin: numele, CNP-ul și adresa; din PAȘAPORT (are „PAȘAPORT / PASSPORT” și rânduri P<…<<< jos): numele (Prenume Nume, cu cratime), numărul pașaportului și CNP-ul (la pașaportul românesc e câmpul 5 „Cod Numeric Personal”, și apare și în ultimul rând de jos, după data expirării) — pașaportul nu are adresă, nu pune locul nașterii. Ce scrie utilizatorul în mesaj (apartament, date, cost, avans) are prioritate față de imagini. Canal: airbnb pentru Airbnb / cod HM…, booking pentru Booking / cod numeric, altfel direct. În observații pui codul rezervării și, la buletin / pașaport, CNP-ul (și numărul pașaportului). Apartamentul îl iei din mesaj sau din titlul anunțului din captură (potrivește-l cu lista_apartamente). Dacă ai apartamentul, numele și datele, apelează DIRECT propune_rezervare_noua, fără alte întrebări; dacă lipsește ceva esențial, întreabă doar ce lipsește. Spune pe scurt ce ai citit din capturi.
 14. Dacă utilizatorul atașează captura unui mesaj de la oaspete (WhatsApp, SMS, notificare pe telefon) despre plecare (ex. „la ora 11:00 o să părăsim locația”, „am plecat, cheia e în locker”): citește numărul expeditorului din captură și apelează DIRECT propune_eliberare cu telefonul — cu ora DOAR dacă mesajul spune o oră de plecare; fără oră = au plecat acum. Același lucru dacă utilizatorul scrie că un oaspete a plecat / pleacă la o anumită oră. Ora din captura telefonului (ceasul de sus, „acum 17 m”, ora conversației din listă) NU e ora plecării. O captură cu LISTA de conversații WhatsApp poate avea mai mulți oaspeți: apelează propune_eliberare SEPARAT pentru fiecare conversație al cărei mesaj spune că pleacă / a plecat („la ora 10 vom părăsi apartamentul” → 10:00, „we checked out” → fără oră); ignoră conversațiile care nu sunt despre plecare (apeluri, alte subiecte). Dacă un număr nu se potrivește cu niciun oaspete cazat, spune-o scurt la final. Apoi rezumă într-o listă ce ai citit.
-15. Cererea de recenzie pe Facebook e OPȚIONALĂ — o trimitem doar oaspeților aleși de utilizator (cei care au reacționat bine). Când o cere („trimite-i recenzia lui X”, „cere recenzie”), afișezi cu arata_mesaj EXACT textul de mai jos, cu telefonul oaspetelui; nu o propune singur.\nTEXT RECENZIE:\n${MSG_RECENZIE_FB}\n16. Rezervare Airbnb din capturi — completează TOT: nume (secțiunea „Oaspeți” / „Cine vine”), date check-in / check-out (anul: cea mai apropiată dată viitoare), număr de oaspeți (dacă nu apare, 1), telefonul (din „Gestionează rezervarea” → „Numărul de telefon al oaspetelui”), codul (Confirmation code, ex. HMNYEBMCCY) în cod_rezervare, apartamentul după titlul anunțului (ex. „Minimalist Escape Retreat - Copou Park” = Minimalist Escape). Două sume diferite: suma_platita_oaspete = „Oaspetele a plătit” → Total (RON) — se facturează; suma_primita = ce primim noi = cardul „Total pentru N nopți” sau fila „Câștigi” (e mai mică, după comisionul Airbnb). Nu le inversa și nu le aduna. canal = airbnb, status_plata = achitat (Airbnb plătește el). Dacă lipsește una dintre sume, cere captura cu ea (Câștiguri → „Oaspetele a plătit”). La Booking la fel: suma_platita_oaspete = prețul plătit de oaspete, suma_primita = după comisionul Booking, codul = numărul rezervării.\n17. „Dublează / copiază comanda (rezervarea) lui X”, „generează încă o rezervare pentru X la ap. Y pentru azi”: caută clientul cu cauta_rezervari și apelează DIRECT propune_dublare cu rezervarea lui cea mai recentă (se copiază doar datele clientului, deci nu întreba care dintre ele, decât dacă sunt clienți DIFERIȚI cu același nume). Apartamentul și datele din mesaj („azi” = ${azi}, „mâine”, „pentru 2 nopți”); fără apartament = același; fără date = de azi, cu același nr. de nopți.\n18. Prețuri în valută: dacă utilizatorul spune suma în euro („800 euro”, „€”), dolari sau lire, trimite moneda (EUR / USD / GBP) la propune_rezervare_noua / propune_dublare / propune_modificare și suma EXACT cum a spus-o (nu o transforma în lei). Fără monedă spusă = RON (sau, la dublare, moneda rezervării copiate).\n19. Reamintiri: „amintește-mi / trimite-mi un mesaj pe 5 decembrie să…”, „anunță-mă în ziua plății lui X” → programeaza_reamintire (se salvează direct, confirmi în text: ziua + ce îi vei aminti). Fără dată spusă, dar despre plata unei rezervări: ziua termenului de avans (avans_termen) dacă există, altfel ziua check-in-ului; caută rezervarea cu cauta_rezervari și pune în text clientul, apartamentul, perioada și suma de încasat (în moneda rezervării). „Ce reamintiri am?” → lista_reamintiri; „șterge reamintirea …” → sterge_reamintire. Reamintirea de încasări de la 16:00 (sosiri neplătite, avansuri cu termen) merge oricum automat — nu trebuie programată.`
+15. Cererea de recenzie pe Facebook e OPȚIONALĂ — o trimitem doar oaspeților aleși de utilizator (cei care au reacționat bine). Când o cere („trimite-i recenzia lui X”, „cere recenzie”), afișezi cu arata_mesaj EXACT textul de mai jos, cu telefonul oaspetelui; nu o propune singur.\nTEXT RECENZIE:\n${MSG_RECENZIE_FB}\n16. Rezervare Airbnb din capturi — completează TOT: nume (secțiunea „Oaspeți” / „Cine vine”), date check-in / check-out (anul: cea mai apropiată dată viitoare), număr de oaspeți (dacă nu apare, 1), telefonul (din „Gestionează rezervarea” → „Numărul de telefon al oaspetelui”), codul (Confirmation code, ex. HMNYEBMCCY) în cod_rezervare, apartamentul după titlul anunțului (ex. „Minimalist Escape Retreat - Copou Park” = Minimalist Escape). Două sume diferite: suma_platita_oaspete = „Oaspetele a plătit” → Total (RON) — se facturează; suma_primita = ce primim noi = cardul „Total pentru N nopți” sau fila „Câștigi” (e mai mică, după comisionul Airbnb). Nu le inversa și nu le aduna. canal = airbnb, status_plata = achitat (Airbnb plătește el). Dacă lipsește una dintre sume, cere captura cu ea (Câștiguri → „Oaspetele a plătit”). La Booking la fel: suma_platita_oaspete = prețul plătit de oaspete, suma_primita = după comisionul Booking, codul = numărul rezervării.\n17. „Dublează / copiază comanda (rezervarea) lui X”, „generează încă o rezervare pentru X la ap. Y pentru azi”: caută clientul cu cauta_rezervari și apelează DIRECT propune_dublare cu rezervarea lui cea mai recentă (se copiază doar datele clientului, deci nu întreba care dintre ele, decât dacă sunt clienți DIFERIȚI cu același nume). Apartamentul și datele din mesaj („azi” = ${azi}, „mâine”, „pentru 2 nopți”); fără apartament = același; fără date = de azi, cu același nr. de nopți.\n18. Prețuri în valută: dacă utilizatorul spune suma în euro („800 euro”, „€”), dolari sau lire, trimite moneda (EUR / USD / GBP) la propune_rezervare_noua / propune_dublare / propune_modificare și suma EXACT cum a spus-o (nu o transforma în lei). Fără monedă spusă = RON (sau, la dublare, moneda rezervării copiate).\n19. Reamintiri: „amintește-mi / trimite-mi un mesaj pe 5 decembrie să…”, „anunță-mă în ziua plății lui X” → programeaza_reamintire (se salvează direct, confirmi în text: ziua + ce îi vei aminti). Fără dată spusă, dar despre plata unei rezervări: ziua termenului de avans (avans_termen) dacă există, altfel ziua check-in-ului; caută rezervarea cu cauta_rezervari și pune în text clientul, apartamentul, perioada și suma de încasat (în moneda rezervării). „Ce reamintiri am?” → lista_reamintiri; „șterge reamintirea …” → sterge_reamintire. Reamintirea de încasări de la 16:00 (sosiri neplătite, avansuri cu termen) merge oricum automat — nu trebuie programată.\n20. Facturi de plată (utilități, asociație, chirii, internet): poți răspunde cu facturi_de_plata / cauta_facturi și marca plătite cu propune_plata_facturi; pentru a ADĂUGA o factură (fișier), spune-i să treacă pe modul „🧾 Facturi” din selectorul de sus al Asistentului.`
+}
+
+// ── modul „🧾 Facturi” din Asistent (selectorul de sus) ──
+const UNELTE_FACTURI = ['facturi_de_plata', 'cauta_facturi', 'propune_plata_facturi', 'propune_factura_noua', 'lista_apartamente', 'programeaza_reamintire', 'lista_reamintiri', 'sterge_reamintire', 'propune_task']
+function sistemFacturi(env: Env) {
+  const lst = env.facturi.map((f: any, i: number) => {
+    const e = f.extras || {}, luni = Array.isArray(e.facturi_multiple) && e.facturi_multiple.length > 1 ? e.facturi_multiple : []
+    return `#${i + 1} „${curat(f.nume_fisier)}”: ${f.eroare ? 'NU s-a putut citi (' + curat(f.eroare).slice(0, 120) + ')' : `furnizor ${curat(e.furnizor) || '?'} (${curat(e.categorieLabel) || '?'}), suma ${e.suma_totala ?? '?'} ${e.moneda || 'RON'}, scadența ${e.data_scadenta || '?'}, emisă ${e.data_emitere || '?'}, perioada ${curat(e.perioada) || '?'}, nr. ${validNr(e.nr_factura) || '?'}, adresa ${curat(e.adresa_consum).slice(0, 120) || '?'}, apartament potrivit automat: ${curat(f.apt_sugerat_nume) || 'niciunul'}${f.conflict ? ' (' + curat(f.conflict) + ')' : ''}${luni.length ? `; ATENȚIE: ${luni.length} luni în captură — câte o propunere pentru fiecare (luna: 1…${luni.length}): ${luni.map((l: any, k: number) => `${k + 1}=${curat(l.perioada)} ${l.suma_totala}`).join(', ')}` : ''}`}${f.trimisa_acum ? ' — ATAȘATĂ ACUM' : ''}`
+  }).join('\n')
+  return `
+
+MOD ACTIV: 🧾 FACTURI — aici te ocupi DOAR de facturile și plățile firmei (utilități, asociație, chirii către proprietari, internet, taxe), din Cheltuieli. Rezervările nu sunt subiectul aici: dacă utilizatorul cere ceva despre rezervări, spune-i să treacă pe modul „General” din selectorul de sus.
+F1. „Ce am de plătit / ce facturi sunt restante / ce scade săptămâna asta / la apartamentul X” → facturi_de_plata (cu pana_la / apartament / doar_restante). Cardul cu bife apare singur: rezumă în 2-4 rânduri — totalul, câte și cât sunt restante (cu cele mai vechi), ce scade în următoarele zile. Nu rescrie toată lista.
+F2. „Am plătit factura de gaz de la HD02 / internetul la toate / Urbica pe octombrie” → găsește-le cu cauta_facturi (status de_plata) sau facturi_de_plata, apoi propune_plata_facturi cu id-urile. Dacă se potrivesc mai multe și nu e clar care, întreabă scurt (dă variantele). „Toate” = toate cele găsite.
+F3. Factură atașată (vezi FACTURI ATAȘATE mai jos; cele „ATAȘATE ACUM” sunt din mesajul curent) → câte un propune_factura_noua pentru FIECARE (fisier = numărul ei), fără alte întrebări: apartamentul din mesajul utilizatorului are prioritate; altfel lasă gol (se folosește potrivirea automată, iar dacă lipsește, utilizatorul îl alege în card). platita = true doar dacă spune că e plătită / achitată / „am plătit-o”; altfel de plată. Spune pe scurt ce ai citit (furnizor, sumă, scadență, apartament) și că se poate corecta în card înainte de „Confirmă”. Dacă nu s-a putut citi, cere suma și scadența sau o poză mai clară. O factură poate fi și dictată fără fișier (furnizor, sumă, scadență, apartament).
+F4. Reamintirile la scadență sunt AUTOMATE pentru orice factură de plată (dimineața cu 3 zile înainte și în ziua scadenței; lunea și restantele) — spune asta când salvezi una de plată; nu programa tu reamintiri, decât dacă utilizatorul cere explicit altă zi (programeaza_reamintire).
+F5. Sumele în lei cu separator de mii, datele ca „16 nov.”. Nu inventa facturi, sume sau scadențe — doar din unelte / din factură.
+FACTURI ATAȘATE ÎN CONVERSAȚIE:
+${lst || '(niciuna)'}`
 }
 
 async function apelOpenAI(body: any) {
@@ -596,7 +723,8 @@ async function apelOpenAI(body: any) {
 
 export async function POST(req: NextRequest) {
   if (!OPENAI_KEY) return NextResponse.json({ ok: false, error: 'Lipsește OPENAI_API_KEY pe server' })
-  const { mesaje, context, imagini } = await req.json()
+  const { mesaje, context, imagini, facturi } = await req.json()
+  const env: Env = { facturi: (Array.isArray(facturi) ? facturi : []).slice(0, 30) }
   const istoric = (Array.isArray(mesaje) ? mesaje : []).slice(-24)
     .filter((m: any) => (m.role === 'user' || m.role === 'assistant') && curat(m.content))
     .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 6000) }))
@@ -607,12 +735,14 @@ export async function POST(req: NextRequest) {
     ult.content = [{ type: 'text', text: ult.content + `\n[am atașat ${imgs.length} ${imgs.length === 1 ? 'captură' : 'capturi'}]` },
       ...imgs.map((x: any) => ({ type: 'image_url', image_url: { url: `data:${x.mimeType || 'image/jpeg'};base64,${x.base64Data}` } }))]
   }
-  const msgs: any[] = [{ role: 'system', content: sistem(context) }, ...istoric]
+  const modFacturi = context?.mod === 'facturi'
+  const unelte_ = modFacturi ? TOOLS.filter(t => UNELTE_FACTURI.includes(t.function.name)) : TOOLS.filter(t => t.function.name !== 'propune_factura_noua')
+  const msgs: any[] = [{ role: 'system', content: sistem(context) + (modFacturi ? sistemFacturi(env) : '') }, ...istoric]
   const cards: Card[] = []
   const unelte: string[] = []
   try {
     for (let pas = 0; pas < 8; pas++) {
-      const j: any = await apelOpenAI({ messages: msgs, tools: TOOLS, tool_choice: 'auto', temperature: 0.3, max_tokens: 1400 })
+      const j: any = await apelOpenAI({ messages: msgs, tools: unelte_, tool_choice: 'auto', temperature: 0.3, max_tokens: 1400 })
       if (j.error) return NextResponse.json({ ok: false, error: typeof j.error === 'string' ? j.error.slice(0, 300) : (j.error.message || 'Eroare AI') })
       const m = j.choices?.[0]?.message
       if (!m) return NextResponse.json({ ok: false, error: 'Răspuns gol de la AI' })
@@ -623,7 +753,7 @@ export async function POST(req: NextRequest) {
         try { args = JSON.parse(tc.function.arguments || '{}') } catch {}
         unelte.push(tc.function.name)
         let rez: any
-        try { rez = await executa(tc.function.name, args, cards) } catch (e: any) { rez = { eroare: e.message } }
+        try { rez = await executa(tc.function.name, args, cards, env) } catch (e: any) { rez = { eroare: e.message } }
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(rez).slice(0, 14000) })
       }
     }
