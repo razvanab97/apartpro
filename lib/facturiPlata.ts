@@ -146,3 +146,33 @@ export async function livreazaScadente(origin: string, o: { simulare?: boolean }
   } catch (e) { push = { eroare: e instanceof Error ? e.message : 'push' } }
   return { n, restante: restante.length, linii, push }
 }
+
+// ── dubluri (cerut direct: „atunci când avem o factură în sistem, asistentul să o identifice și să ne spună că deja există”) ──
+// Aceeasi factura = acelasi numar de factura (pe acelasi apartament sau cu aceeasi suma - o factura Urbica impartita pe
+// mai multe apartamente are acelasi numar dar sume diferite, ca la /facturi), SAU, cand nu se stie numarul, aceeasi suma
+// la acelasi apartament, cu factura atasata, cu scadenta la cel mult 40 de zile distanta. Plata lunii fara factura
+// (Internet / Chirie puse automat) NU e dublura - de ea se leaga factura noua.
+export type Dublura = RandPlata & { data_plata?: string | null; motiv: string }
+const nrCurat = (s: any) => validNr(s).replace(/\s+/g, '')
+export async function cautaDubluri(f: { nr?: string | null; valoare?: number | null; apartament_id?: string | null; scadenta?: string | null }): Promise<Dublura[]> {
+  const nr = nrCurat(f.nr), v = Math.round((Number(f.valoare) || 0) * 100) / 100, apt = f.apartament_id || null
+  const gasite = new Map<string, Dublura>()
+  const sel = SELECT_PLATA + ',data_plata'
+  if (/\d{4,}/.test(nr)) {
+    const { data } = await supabase.from('cheltuieli').select(sel).ilike('nota', `%${nr}%`).limit(20)
+    for (const r of (data || []) as any[]) if (nrDinNota(r.nota) === nr && ((apt && r.apartament_id === apt) || (v > 0 && Math.abs(Number(r.valoare) - v) < 0.01)))
+      gasite.set(r.id, { ...r, motiv: 'același număr de factură' })
+  }
+  if (apt && v > 0) {
+    let q = supabase.from('cheltuieli').select(sel).eq('apartament_id', apt).gte('valoare', v - 0.01).lte('valoare', v + 0.01).or('fisier_url.not.is.null,nota.ilike.Factur*').limit(10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f.scadenta || '')) q = q.gte('data', plusZile(f.scadenta!, -40)).lte('data', plusZile(f.scadenta!, 40))
+    const { data } = await q
+    for (const r of (data || []) as any[]) {
+      const nrVechi = nrDinNota(r.nota)
+      if (gasite.has(r.id) || (nr && nrVechi && nrVechi !== nr)) continue   // ambele cu numar si diferite -> facturi diferite
+      gasite.set(r.id, { ...r, motiv: 'aceeași sumă la același apartament, în aceeași perioadă' })
+    }
+  }
+  return Array.from(gasite.values())
+}
+export const descrieDublura = (d: Dublura) => `${etichetaPlata(d)} — ${lei(Number(d.valoare))} lei, scadența ${ziScurt(scadentaRand(d))}, ${ePlatita(d.status) ? `plătită${d.data_plata ? ' pe ' + ziScurt(String(d.data_plata)) : ''}` : 'de plată'}${nrDinNota(d.nota) ? `, nr. ${nrDinNota(d.nota)}` : ''} (${d.motiv})`

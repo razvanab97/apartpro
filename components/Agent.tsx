@@ -10,7 +10,7 @@ import { textMultumireImplicit, VARIANTE_MULTUMIRE, alegeVariantaMultumire, MSG_
 import { majuscule } from '@/lib/actIdentitate'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
-import { ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
+import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
 import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet } from 'lucide-react'
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
@@ -97,9 +97,10 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
     const valoare = Math.round(Number(String(p.valoare).replace(',', '.')) * 100) / 100
     if (!(valoare > 0)) throw new Error('Scrie suma de plată')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.scadenta || '')) throw new Error('Alege scadența')
-    if (!fortat && p.nr_factura) {
-      const { data: d } = await supabase.from('cheltuieli').select('id').eq('apartament_id', p.apartament_id).ilike('nota', `%${p.nr_factura}%`).limit(1)
-      if (d?.length) throw Object.assign(new Error(`Factura ${p.nr_factura} e deja salvată la acest apartament`), { blocat: true })
+    // reverificat la confirmare (apartamentul / suma se pot schimba in card): o factura existenta nu se salveaza a doua oara
+    if (!fortat) {
+      const d = await cautaDubluri({ nr: p.nr_factura, valoare, apartament_id: p.apartament_id, scadenta: p.scadenta })
+      if (d.length) throw Object.assign(new Error(`Factura există deja în sistem: ${descrieDublura(d[0])}${d.length > 1 ? ` (+${d.length - 1})` : ''}. Dacă e totuși alta, apasă „Confirmă oricum”.`), { blocat: true })
     }
     const rand = { valoare, data: p.scadenta, status: p.platita ? 'validat' : 'nevalidat', data_plata: p.platita ? (p.data_plata || aziRo()) : null, descriere: p.descriere, nota: p.nota, fisier_url: p.fisier_url || null }
     // plata lunii deja existenta fara factura (Internet / Chirie / Salubris puse automat in Cheltuieli) -> factura se leaga de ea
@@ -409,7 +410,9 @@ export default function Agent() {
       for (const u of undos) await anuleazaActiune(u)
       const j = await citesteJurnal()
       if (j.some(x => ids.includes(x.id))) await scrieJurnal(j.map(x => ids.includes(x.id) ? { ...x, anulat: true } : x))
-      actualizeazaCard(mi, ci, { platite: [], jurnalIds: [], undos: [], eroare: null })
+      // doar cele marcate aici revin la „de plată” (cardul „Deja în sistem” vine cu cele deja plătite bifate)
+      const scoase = undos.flatMap((u: any) => (u.prev || []).map((x: any) => x.id))
+      actualizeazaCard(mi, ci, { platite: (c.platite || []).filter((id: string) => !scoase.includes(id)), jurnalIds: [], undos: [], eroare: null })
       setMsgs(ms => [...ms, { role: 'assistant', content: '↺ Am readus facturile la „de plată”.', ts: Date.now(), nota: true }])
     } catch (e: any) { actualizeazaCard(mi, ci, { eroare: e.message }) }
     setBusy(null)
@@ -421,27 +424,27 @@ export default function Agent() {
     const deSel = items.filter(x => !platite.includes(x.id))
     const totalSel = items.filter(x => sel.includes(x.id)).reduce((s, x) => s + Number(x.valoare), 0)
     const comuta = (id: string) => actualizeazaCard(mi, ci, { sel: sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id] })
-    const grupe = [
+    const grupe = c.dublura ? [{ t: '', f: () => true, cul: 'rgba(186,214,255,0.7)' }] : [
       { t: 'Restante', f: (x: any) => x.scadenta && x.scadenta < azi, cul: '#F87171' },
       { t: 'Scad în 7 zile', f: (x: any) => x.scadenta >= azi && x.zile != null && x.zile <= 7, cul: '#FCD34D' },
       { t: 'Mai târziu', f: (x: any) => x.zile == null || x.zile > 7, cul: 'rgba(159,215,255,0.6)' },
     ]
     return (
-      <div key={ci} data-card-facturi style={{ marginTop: 8, borderRadius: 14, border: '1px solid rgba(159,215,255,0.18)', background: 'rgba(14,27,48,0.85)', overflow: 'hidden' }}>
+      <div key={ci} data-card-facturi data-dublura={c.dublura ? '1' : undefined} style={{ marginTop: 8, borderRadius: 14, border: `1px solid ${c.dublura ? 'rgba(245,158,11,0.5)' : 'rgba(159,215,255,0.18)'}`, background: 'rgba(14,27,48,0.85)', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderBottom: '1px solid rgba(159,215,255,0.08)' }}>
-          <Receipt size={15} color="#7BC8FF" /><span style={{ fontSize: 13, fontWeight: 800, color: '#FFFFFF', flex: 1 }}>{c.titlu}</span>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(186,214,255,0.7)' }}>{deSel.length} · {lei(deSel.reduce((s, x) => s + Number(x.valoare), 0))} lei</span>
+          {c.dublura ? <AlertTriangle size={15} color="#FCD34D" /> : <Receipt size={15} color="#7BC8FF" />}<span style={{ fontSize: 13, fontWeight: 800, color: c.dublura ? '#FCD34D' : '#FFFFFF', flex: 1 }}>{c.titlu}</span>
+          {!c.dublura && <span style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(186,214,255,0.7)' }}>{deSel.length} · {lei(deSel.reduce((s, x) => s + Number(x.valoare), 0))} lei</span>}
         </div>
         <div style={{ maxHeight: 320, overflowY: 'auto', padding: '4px 0' }}>
           {grupe.map(g => { const l = items.filter(g.f); if (!l.length) return null
             return <div key={g.t}>
-              <div style={{ padding: '6px 12px 2px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: g.cul }}>{g.t} · {l.length}</div>
+              {g.t && <div style={{ padding: '6px 12px 2px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: g.cul }}>{g.t} · {l.length}</div>}
               {l.map(x => { const pl = platite.includes(x.id), bif = sel.includes(x.id)
                 return <label key={x.id} data-factura-rand={x.id} style={{ display: 'grid', gridTemplateColumns: '18px 1fr auto', gap: 8, alignItems: 'center', padding: '5px 12px', cursor: pl ? 'default' : 'pointer', opacity: pl ? 0.55 : 1, background: bif ? 'rgba(74,222,128,0.07)' : 'transparent' }}>
                   {pl ? <Check size={14} color="#4ADE80" /> : <input type="checkbox" checked={bif} onChange={() => comuta(x.id)} style={{ accentColor: '#22C55E', width: 14, height: 14, margin: 0 }} />}
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#E8F4FF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: pl ? 'line-through' : 'none' }}>{x.ce}</span>
-                    <span style={{ fontSize: 11, color: pl ? '#4ADE80' : g.cul }}>{pl ? 'plătită' : x.zile < 0 ? `scadența ${ziScurt(x.scadenta)} · de ${-x.zile} ${-x.zile === 1 ? 'zi' : 'zile'}` : x.zile === 0 ? 'scadența azi' : `scadența ${ziScurt(x.scadenta)}`}</span>
+                    <span style={{ fontSize: 11, color: pl ? '#4ADE80' : g.cul }}>{pl ? 'plătită' : c.dublura ? `de plată · scadența ${ziScurt(x.scadenta)}` : x.zile < 0 ? `scadența ${ziScurt(x.scadenta)} · de ${-x.zile} ${-x.zile === 1 ? 'zi' : 'zile'}` : x.zile === 0 ? 'scadența azi' : `scadența ${ziScurt(x.scadenta)}`}</span>
                     {x.fisier_url && <a href={x.fisier_url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ marginLeft: 8, fontSize: 11, color: '#7BC8FF', textDecoration: 'none' }}><FileText size={10} style={{ verticalAlign: -1 }} /> factura</a>}
                   </span>
                   <span style={{ fontSize: 12.5, fontWeight: 800, color: '#FFFFFF', fontVariantNumeric: 'tabular-nums' }}>{lei(x.valoare)} lei</span>
@@ -449,12 +452,13 @@ export default function Agent() {
             </div> })}
         </div>
         {c.eroare && <div style={{ padding: '0 12px 6px', fontSize: 12, color: '#F87171' }}>⚠ {c.eroare}</div>}
+        {c.dublura && !deSel.length && !(c.jurnalIds || []).length ? <div style={{ padding: '7px 12px 10px', fontSize: 12, color: '#86EFAC', borderTop: '1px solid rgba(159,215,255,0.08)' }}>✓ E deja salvată și plătită — nu mai trebuie adăugată.</div> :
         <div style={{ display: 'flex', gap: 6, padding: '8px 12px 11px', borderTop: '1px solid rgba(159,215,255,0.08)', flexWrap: 'wrap' }}>
           <button data-marcheaza-platite disabled={!sel.length || busy === k} onClick={() => platesteDinLista(mi, ci)} style={{ ...btn(sel.length ? 'linear-gradient(135deg,#22C55E,#16A34A)' : 'rgba(255,255,255,0.04)', sel.length ? '#FFFFFF' : 'rgba(214,228,244,0.4)', 'transparent'), flex: 1, cursor: sel.length ? 'pointer' : 'default' }}>
             {busy === k ? <Loader2 size={13} className="ag-spin" /> : <Check size={14} />} {sel.length ? `Marchează plătite (${sel.length} · ${lei(totalSel)} lei)` : 'Bifează ce ai plătit'}</button>
           {deSel.length > 1 && <button onClick={() => actualizeazaCard(mi, ci, { sel: sel.length === deSel.length ? [] : deSel.map(x => x.id) })} style={btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)')}>{sel.length === deSel.length ? 'Niciuna' : 'Toate'}</button>}
-          {platite.length > 0 && <button data-anuleaza-platite disabled={busy === k} onClick={() => anuleazaListaPlata(mi, ci)} style={btn('transparent', '#FCD34D', 'rgba(245,158,11,0.35)')}><RotateCcw size={12} /> Anulează</button>}
-        </div>
+          {(c.jurnalIds || []).length > 0 && <button data-anuleaza-platite disabled={busy === k} onClick={() => anuleazaListaPlata(mi, ci)} style={btn('transparent', '#FCD34D', 'rgba(245,158,11,0.35)')}><RotateCcw size={12} /> Anulează</button>}
+        </div>}
       </div>
     )
   }

@@ -5,7 +5,7 @@ import { agregaActivitate } from '@/lib/analizaActivitate'
 import { MSG_RECENZIE_FB } from '@/lib/sugestii'
 import { cursRezervareServer, cursServer } from '@/lib/cursBnr'
 import { adaugaReamintire, citesteReamintiri, stergeReamintire } from '@/lib/reamintiri'
-import { CATEGORII_FACTURA, ETICHETA_CATEGORIE, SELECT_PLATA, citestePlatiNeplatite, colDinFactura, ePlatita, etichetaPlata, nrDinNota, scadentaRand, validNr, zileIntre, plusZile as plusZileF, type RandPlata } from '@/lib/facturiPlata'
+import { cautaDubluri, descrieDublura, CATEGORII_FACTURA, ETICHETA_CATEGORIE, SELECT_PLATA, citestePlatiNeplatite, colDinFactura, ePlatita, etichetaPlata, nrDinNota, scadentaRand, validNr, zileIntre, plusZile as plusZileF, type RandPlata } from '@/lib/facturiPlata'
 // moneda ceruta de utilizator (EUR / USD / GBP / RON) sau '' daca n-a spus
 const monedaArg = (v: any) => { const m = String(v || '').trim().toUpperCase().replace('€', 'EUR').replace(/^EURO?S?$/, 'EUR').replace(/^LEI$/, 'RON'); return ['RON', 'EUR', 'USD', 'GBP'].includes(m) ? m : '' }
 
@@ -273,17 +273,15 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       if (!apt) av.push(at?.conflict ? at.conflict : 'Alege apartamentul în card')
       else if (auto) av.push(`Apartament ales automat după adresa din factură (${etApt(auto)}) — verifică`)
       if (!ISO.test(a.scadenta || '') && !ISO.test(ex.data_scadenta || '')) av.push('Nu am găsit scadența în factură — am pus azi, corecteaz-o în card')
-      let blocat = false
-      if (apt && nrF) {
-        const { data: d } = await supabase.from('cheltuieli').select('id,valoare,status,data').eq('apartament_id', apt.id).ilike('nota', `%${nrF}%`).limit(1)
-        if (d?.length) { blocat = true; av.push(`Factura ${nrF} e deja salvată la ${apt.nota || apt.nume} (${Number(d[0].valoare).toLocaleString('ro-RO')} lei, ${ePlatita(d[0].status) ? 'plătită' : 'de plată'}, scad. ${d[0].data})`) }
-      }
+      const dubluri = await cautaDubluri({ nr: nrF, valoare, apartament_id: apt?.id || null, scadenta })
+      const blocat = dubluri.length > 0
+      for (const d of dubluri) av.unshift(`Există deja în sistem: ${descrieDublura(d)}`)
       cards.push({ tip: 'actiune', actiune: 'factura_noua', titlu: 'Factură nouă', blocat, editabil: true,
         randuri: [['Furnizor', null, furnizor], ...(nrF ? [['Nr. factură', null, nrF]] : []), ...(perioada ? [['Perioadă', null, perioada]] : [])],
         avertismente: av,
         payload: { apartament_id: apt?.id || '', categorie, valoare, scadenta, platita, data_plata: dataPlata, descriere: `${eticheta} — ${furnizor}`.slice(0, 200),
           nota: `Factură ${nrF || at?.nume_fisier || 'adăugată din Asistent'} | ${perioada}`.trim().replace(/\|\s*$/, '').trim(), nr_factura: nrF, fisier_url: at?.fisier_url || null, nume_fisier: at?.nume_fisier || null } })
-      return { propunere_afisata: true, apartament: apt ? etApt(apt) : null, apartament_automat: !!auto, valoare, scadenta, categorie, platita, duplicat: blocat, avertismente: av }
+      return { propunere_afisata: true, apartament: apt ? etApt(apt) : null, apartament_automat: !!auto, valoare, scadenta, categorie, platita, deja_in_sistem: dubluri.map(descrieDublura), avertismente: av }
     }
     case 'situatia_zilei': {
       const zi = ISO.test(a.data || '') ? a.data : azi
@@ -695,14 +693,15 @@ const UNELTE_FACTURI = ['facturi_de_plata', 'cauta_facturi', 'propune_plata_fact
 function sistemFacturi(env: Env) {
   const lst = env.facturi.map((f: any, i: number) => {
     const e = f.extras || {}, luni = Array.isArray(e.facturi_multiple) && e.facturi_multiple.length > 1 ? e.facturi_multiple : []
-    return `#${i + 1} „${curat(f.nume_fisier)}”: ${f.eroare ? 'NU s-a putut citi (' + curat(f.eroare).slice(0, 120) + ')' : `furnizor ${curat(e.furnizor) || '?'} (${curat(e.categorieLabel) || '?'}), suma ${e.suma_totala ?? '?'} ${e.moneda || 'RON'}, scadența ${e.data_scadenta || '?'}, emisă ${e.data_emitere || '?'}, perioada ${curat(e.perioada) || '?'}, nr. ${validNr(e.nr_factura) || '?'}, adresa ${curat(e.adresa_consum).slice(0, 120) || '?'}, apartament potrivit automat: ${curat(f.apt_sugerat_nume) || 'niciunul'}${f.conflict ? ' (' + curat(f.conflict) + ')' : ''}${luni.length ? `; ATENȚIE: ${luni.length} luni în captură — câte o propunere pentru fiecare (luna: 1…${luni.length}): ${luni.map((l: any, k: number) => `${k + 1}=${curat(l.perioada)} ${l.suma_totala}`).join(', ')}` : ''}`}${f.trimisa_acum ? ' — ATAȘATĂ ACUM' : ''}`
+    return `#${i + 1} „${curat(f.nume_fisier)}”: ${f.eroare ? 'NU s-a putut citi (' + curat(f.eroare).slice(0, 120) + ')' : `furnizor ${curat(e.furnizor) || '?'} (${curat(e.categorieLabel) || '?'}), suma ${e.suma_totala ?? '?'} ${e.moneda || 'RON'}, scadența ${e.data_scadenta || '?'}, emisă ${e.data_emitere || '?'}, perioada ${curat(e.perioada) || '?'}, nr. ${validNr(e.nr_factura) || '?'}, adresa ${curat(e.adresa_consum).slice(0, 120) || '?'}, apartament potrivit automat: ${curat(f.apt_sugerat_nume) || 'niciunul'}${f.conflict ? ' (' + curat(f.conflict) + ')' : ''}${luni.length ? `; ATENȚIE: ${luni.length} luni în captură — câte o propunere pentru fiecare (luna: 1…${luni.length}): ${luni.map((l: any, k: number) => `${k + 1}=${curat(l.perioada)} ${l.suma_totala}`).join(', ')}` : ''}`}${f.trimisa_acum ? ' — ATAȘATĂ ACUM' : ''}${f.deja?.length ? `\n   ⚠ EXISTĂ DEJA ÎN SISTEM: ${f.deja.join(' | ')}` : ''}`
   }).join('\n')
   return `
 
 MOD ACTIV: 🧾 FACTURI — aici te ocupi DOAR de facturile și plățile firmei (utilități, asociație, chirii către proprietari, internet, taxe), din Cheltuieli. Rezervările nu sunt subiectul aici: dacă utilizatorul cere ceva despre rezervări, spune-i să treacă pe modul „General” din selectorul de sus.
 F1. „Ce am de plătit / ce facturi sunt restante / ce scade săptămâna asta / la apartamentul X” → facturi_de_plata (cu pana_la / apartament / doar_restante). Cardul cu bife apare singur: rezumă în 2-4 rânduri — totalul, câte și cât sunt restante (cu cele mai vechi), ce scade în următoarele zile. Nu rescrie toată lista.
 F2. „Am plătit factura de gaz de la HD02 / internetul la toate / Urbica pe octombrie” → găsește-le cu cauta_facturi (status de_plata) sau facturi_de_plata, apoi propune_plata_facturi cu id-urile. Dacă se potrivesc mai multe și nu e clar care, întreabă scurt (dă variantele). „Toate” = toate cele găsite.
-F3. Factură atașată (vezi FACTURI ATAȘATE mai jos; cele „ATAȘATE ACUM” sunt din mesajul curent) → câte un propune_factura_noua pentru FIECARE (fisier = numărul ei), fără alte întrebări: apartamentul din mesajul utilizatorului are prioritate; altfel lasă gol (se folosește potrivirea automată, iar dacă lipsește, utilizatorul îl alege în card). platita = true doar dacă spune că e plătită / achitată / „am plătit-o”; altfel de plată. Spune pe scurt ce ai citit (furnizor, sumă, scadență, apartament) și că se poate corecta în card înainte de „Confirmă”. Dacă nu s-a putut citi, cere suma și scadența sau o poză mai clară. O factură poate fi și dictată fără fișier (furnizor, sumă, scadență, apartament).
+F0. DUBLURI: o factură atașată marcată „⚠ EXISTĂ DEJA ÎN SISTEM” NU se mai adaugă: spune-i clar, din prima frază, că factura există deja — unde (apartament), suma, scadența, dacă e plătită sau de plată (cardul „Deja în sistem” apare singur, cu link spre factura salvată). Dacă e de plată, întreabă dacă vrea să o marcheze plătită. Apelezi propune_factura_noua pentru ea DOAR dacă utilizatorul insistă că e altă factură. La fel când propune_factura_noua întoarce deja_in_sistem: spune că există deja.
+F3. Factură atașată (vezi FACTURI ATAȘATE mai jos; cele „ATAȘATE ACUM” sunt din mesajul curent) → câte un propune_factura_noua pentru FIECARE (în afară de cele care există deja — vezi F0) (fisier = numărul ei), fără alte întrebări: apartamentul din mesajul utilizatorului are prioritate; altfel lasă gol (se folosește potrivirea automată, iar dacă lipsește, utilizatorul îl alege în card). platita = true doar dacă spune că e plătită / achitată / „am plătit-o”; altfel de plată. Spune pe scurt ce ai citit (furnizor, sumă, scadență, apartament) și că se poate corecta în card înainte de „Confirmă”. Dacă nu s-a putut citi, cere suma și scadența sau o poză mai clară. O factură poate fi și dictată fără fișier (furnizor, sumă, scadență, apartament).
 F4. Reamintirile la scadență sunt AUTOMATE pentru orice factură de plată (dimineața cu 3 zile înainte și în ziua scadenței; lunea și restantele) — spune asta când salvezi una de plată; nu programa tu reamintiri, decât dacă utilizatorul cere explicit altă zi (programeaza_reamintire).
 F5. Sumele în lei cu separator de mii, datele ca „16 nov.”. Nu inventa facturi, sume sau scadențe — doar din unelte / din factură.
 FACTURI ATAȘATE ÎN CONVERSAȚIE:
@@ -725,6 +724,17 @@ export async function POST(req: NextRequest) {
   if (!OPENAI_KEY) return NextResponse.json({ ok: false, error: 'Lipsește OPENAI_API_KEY pe server' })
   const { mesaje, context, imagini, facturi } = await req.json()
   const env: Env = { facturi: (Array.isArray(facturi) ? facturi : []).slice(0, 30) }
+  // facturile atasate acum: verificam INAINTE de AI daca exista deja in sistem - raspunsul nu depinde de model
+  const cardsDubluri: Card[] = []
+  if (context?.mod === 'facturi') await Promise.all(env.facturi.map(async (f: any) => {
+    if (!f?.trimisa_acum || f.eroare || !f.extras) return
+    const e = f.extras
+    const d = await cautaDubluri({ nr: e.nr_factura, valoare: Number(e.suma_totala) || 0, apartament_id: f.apt_sugerat || null, scadenta: e.data_scadenta }).catch(() => [])
+    if (!d.length) return
+    f.deja = d.map(descrieDublura)
+    const azi = aziRO()
+    cardsDubluri.push({ tip: 'facturi', titlu: `Deja în sistem: ${curat(f.nume_fisier).slice(0, 40)}`, dublura: true, items: d.map(r => itemCard(r, azi)), platite: d.filter(r => ePlatita(r.status)).map(r => r.id) })
+  }))
   const istoric = (Array.isArray(mesaje) ? mesaje : []).slice(-24)
     .filter((m: any) => (m.role === 'user' || m.role === 'assistant') && curat(m.content))
     .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 6000) }))
@@ -738,7 +748,7 @@ export async function POST(req: NextRequest) {
   const modFacturi = context?.mod === 'facturi'
   const unelte_ = modFacturi ? TOOLS.filter(t => UNELTE_FACTURI.includes(t.function.name)) : TOOLS.filter(t => t.function.name !== 'propune_factura_noua')
   const msgs: any[] = [{ role: 'system', content: sistem(context) + (modFacturi ? sistemFacturi(env) : '') }, ...istoric]
-  const cards: Card[] = []
+  const cards: Card[] = [...cardsDubluri]
   const unelte: string[] = []
   try {
     for (let pas = 0; pas < 8; pas++) {
