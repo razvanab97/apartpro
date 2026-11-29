@@ -1229,7 +1229,13 @@ export default function DashboardPage() {
             </div>
             {!deschisePanouri['co']&&checkoutAzi.length>0&&<div data-panou-rezumat style={{padding:'8px 10px 10px',display:'flex',flexDirection:'column',gap:6}}>{checkoutAzi.map((r:any)=>(
               <div key={r.id} data-co-rand style={{display:'flex',alignItems:'center',gap:8,padding:'6px 8px 6px 12px',borderRadius:9,border:'1px solid rgba(160,170,230,0.14)',background:'rgba(255,255,255,0.02)'}}>
-                <span style={{flex:1,minWidth:0,fontSize:12.5,color:'rgba(214,228,244,0.85)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.apartament?.nota?<b style={{color:'#7FA8E0',fontWeight:700,fontFamily:'monospace',marginRight:6}}>{r.apartament.nota}</b>:null}{r.nume_client||'—'}</span>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:12.5,color:'rgba(214,228,244,0.85)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.apartament?.nota?<b style={{color:'#7FA8E0',fontWeight:700,fontFamily:'monospace',marginRight:6}}>{r.apartament.nota}</b>:null}{r.nume_client||'—'}</div>
+                  {/* numarul clientului sub nume (cerut direct: „să identificăm care apartament s-a eliberat”) */}
+                  <div data-co-telefon style={{fontSize:11.5,marginTop:2,display:'flex',alignItems:'center',gap:4,fontFamily:'monospace',color:r.telefon_client?'rgba(159,215,255,0.6)':'rgba(159,215,255,0.3)'}}>
+                    <Phone size={10}/>{r.telefon_client?<a href={`tel:${r.telefon_client}`} onClick={e=>e.stopPropagation()} style={{color:'inherit',textDecoration:'none'}}>{r.telefon_client}</a>:'fără telefon'}
+                  </div>
+                </div>
                 {butonLiber(r)}
               </div>))}</div>}
             {deschisePanouri['co']&&<div style={{padding:'10px',display:'flex',flexDirection:'column',gap:8}}>
