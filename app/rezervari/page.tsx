@@ -307,7 +307,7 @@ export default function RezervariPage() {
                 <button onClick={()=>setSelected(new Set())} style={{fontSize:11,padding:'5px 10px',borderRadius:7,background:'transparent',border:'1px solid rgba(159,215,255,0.15)',color:'rgba(159,215,255,0.5)',cursor:'pointer'}}>
                   Deselectează
                 </button>
-                <button onClick={bulkMarkFacturat} disabled={bulkMarking} style={{display:'flex',alignItems:'center',gap:6,padding:'6px 14px',borderRadius:8,background:'rgba(251,191,36,0.15)',border:'1px solid rgba(251,191,36,0.35)',color:'#FBBF24',fontSize:12,fontWeight:600,cursor:'pointer'}}>
+                <button className="mobile-hide" onClick={bulkMarkFacturat} disabled={bulkMarking} style={{display:'flex',alignItems:'center',gap:6,padding:'6px 14px',borderRadius:8,background:'rgba(251,191,36,0.15)',border:'1px solid rgba(251,191,36,0.35)',color:'#FBBF24',fontSize:12,fontWeight:600,cursor:'pointer'}}>
                   📄 De facturat {selected.size}
                 </button>
                 <button onClick={()=>setShowBulkConfirm(true)} style={{display:'flex',alignItems:'center',gap:6,padding:'6px 14px',borderRadius:8,background:'rgba(239,68,68,0.15)',border:'1px solid rgba(239,68,68,0.35)',color:'#F87171',fontSize:12,fontWeight:600,cursor:'pointer'}}>
@@ -315,15 +315,18 @@ export default function RezervariPage() {
                 </button>
               </>
             )}
-            <Button variant="ghost" onClick={()=>setCoadaAirbnb(true)}>🧾 Facturare Airbnb{pendinteAirbnb ? ` · ${pendinteAirbnb}` : ''}</Button>
-            <Button variant="ghost" onClick={()=>setImportAirbnb(true)}>📥 Raport Airbnb</Button>
+            {/* telefon: doar rezervarile (cerut direct: „fără altele de facturat”) */}
+            <span className="mobile-hide" style={{display:'contents'}}>
+              <Button variant="ghost" onClick={()=>setCoadaAirbnb(true)}>🧾 Facturare Airbnb{pendinteAirbnb ? ` · ${pendinteAirbnb}` : ''}</Button>
+              <Button variant="ghost" onClick={()=>setImportAirbnb(true)}>📥 Raport Airbnb</Button>
+            </span>
             <Button variant="primary" icon={<Plus size={15}/>} onClick={openNew}>Rezervare nouă</Button>
           </div>
         } />
       <div className="p-6" style={{ overflowY:"auto" }}>
         {/* Ce e incarcat: luna trecuta + curenta + viitoare; istoricul la cerere */}
         {!vechiIncarcate && (
-          <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12,padding:'8px 12px',borderRadius:10,background:'rgba(77,163,255,0.06)',border:'1px solid rgba(77,163,255,0.15)',fontSize:12,color:'rgba(159,215,255,0.7)'}}>
+          <div className="mobile-hide" style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12,padding:'8px 12px',borderRadius:10,background:'rgba(77,163,255,0.06)',border:'1px solid rgba(77,163,255,0.15)',fontSize:12,color:'rgba(159,215,255,0.7)'}}>
             <span style={{flex:1,minWidth:200}}>Afișez rezervările din <b style={{color:'#E8F4FF'}}>{LUNI[Number(deLa.slice(5, 7))]} {deLa.slice(0, 4)}</b> încoace (luna trecută, cea curentă și cele viitoare). Lista arată implicit check-in-urile de azi și din următoarele 14 zile — alege alte date (sau „Toate”) pentru restul. Căutarea după nume / telefon caută și în istoric.</span>
             <button onClick={incarcaVechi} disabled={incarcVechi} style={{padding:'6px 12px',borderRadius:8,border:'1px solid rgba(77,163,255,0.35)',background:'rgba(77,163,255,0.1)',color:'#7BC8FF',fontSize:12,fontWeight:600,cursor:incarcVechi?'wait':'pointer'}}>
               {incarcVechi ? 'Se încarcă…' : 'Încarcă și mai vechi'}
@@ -380,11 +383,11 @@ export default function RezervariPage() {
         </div>
 
         {/* Facturi Airbnb gata de emis: propuneri invatate + emitere dintr-un click */}
-        <FacturiGata rezervari={rezervari} modalDeschis={open} onDeschide={openEdit} onReload={load} />
+        <div className="mobile-hide"><FacturiGata rezervari={rezervari} modalDeschis={open} onDeschide={openEdit} onReload={load} /></div>
 
         {/* De facturat, grupate pe lună */}
         {deFacturat.length > 0 && (
-          <div className="bg-[#161b27] border border-[#2a3350] rounded-[14px] overflow-hidden mb-5">
+          <div className="mobile-hide bg-[#161b27] border border-[#2a3350] rounded-[14px] overflow-hidden mb-5">
             <div style={{padding:'14px 18px',borderBottom:'1px solid #2a3350',display:'flex',alignItems:'center',gap:8}}>
               <span style={{fontSize:14,fontWeight:700,color:'#E8F4FF'}}>📄 De facturat</span>
               <span style={{fontSize:11,padding:'2px 8px',borderRadius:6,background:'rgba(251,191,36,0.12)',color:'#FBBF24',border:'1px solid rgba(251,191,36,0.25)',fontWeight:600}}>{deFacturat.length}</span>
@@ -448,7 +451,7 @@ export default function RezervariPage() {
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead><tr>
-                  <th style={{width:36,paddingRight:0}} onClick={e=>e.stopPropagation()}>
+                  <th className="mobile-hide" style={{width:36,paddingRight:0}} onClick={e=>e.stopPropagation()}>
                     <input type="checkbox"
                       checked={filtered.length > 0 && selected.size === filtered.length}
                       ref={el => { if (el) el.indeterminate = selected.size > 0 && selected.size < filtered.length }}
@@ -460,12 +463,12 @@ export default function RezervariPage() {
                   <th onClick={e=>{e.stopPropagation();comutaSort()}} style={{cursor:'pointer',userSelect:'none',color:'#7BC8FF'}} title="Schimbă ordinea">
                     Check-in {sortCrescator ? '↑' : '↓'}
                   </th><th>Check-out</th><th>Nopți</th>
-                  <th>Sumă</th><th>Proprietar</th><th>Status</th><th>Plată</th><th>Decont</th><th>Facturare</th><th></th>
+                  <th>Sumă</th><th className="mobile-hide">Proprietar</th><th>Status</th><th>Plată</th><th className="mobile-hide">Decont</th><th className="mobile-hide">Facturare</th><th></th>
                 </tr></thead>
                 <tbody>
                   {filtered.slice(0, limitaAfisare).map(r => (
                     <tr key={r.id} onClick={() => openEdit(r)} style={{background: selected.has(r.id) ? 'rgba(77,163,255,0.08)' : undefined}}>
-                      <td style={{paddingRight:0,width:36}} onClick={e=>e.stopPropagation()}>
+                      <td className="mobile-hide" style={{paddingRight:0,width:36}} onClick={e=>e.stopPropagation()}>
                         <input type="checkbox"
                           checked={selected.has(r.id)}
                           onChange={() => toggleSelect(r.id)}
@@ -487,11 +490,11 @@ export default function RezervariPage() {
                       <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.data_checkout}</td>
                       <td style={{ textAlign: 'center' }}>{r.nr_nopti}</td>
                       <td><span style={{ fontFamily: 'monospace', color: 'var(--green)', fontWeight: 600 }}>{Number(r.suma_incasata).toLocaleString('ro-RO')}</span><br/><span style={{ fontSize: 11, color: 'var(--text3)' }}>{r.moneda}</span></td>
-                      <td style={{ color: 'var(--text3)', fontSize: 12 }}><span style={{ color: 'var(--green)', fontFamily: 'monospace' }}>{Number(r.suma_proprietar).toLocaleString('ro-RO')} RON</span></td>
+                      <td className="mobile-hide" style={{ color: 'var(--text3)', fontSize: 12 }}><span style={{ color: 'var(--green)', fontFamily: 'monospace' }}>{Number(r.suma_proprietar).toLocaleString('ro-RO')} RON</span></td>
                       <td><Badge color={STATUS_COLOR[r.status_rezervare]||'gray'}>{STATUS_REZERVARE_LABEL[r.status_rezervare]||r.status_rezervare}</Badge></td>
                       <td><Badge color={PLATA_COLOR[r.status_plata]||'gray'}>{STATUS_PLATA_LABEL[r.status_plata]||r.status_plata}</Badge>{Number(r.avans) > 0 && r.status_plata !== 'achitat' && <div data-avans-lista style={{ fontSize: 11, color: '#FCD34D', marginTop: 3, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>avans {Number(r.avans).toLocaleString('ro-RO')} · rest {Math.max(0, (Number(r.valoare_bruta) || 0) - Number(r.avans)).toLocaleString('ro-RO')}</div>}{Number(r.avans_cerut) > (Number(r.avans) || 0) && r.status_plata !== 'achitat' && (() => { const dep = !!r.avans_termen && r.avans_termen < new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' }); return <div data-avans-cerut-lista style={{ fontSize: 11, color: dep ? '#F87171' : '#FCD34D', marginTop: 3, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>de primit {(Number(r.avans_cerut) - (Number(r.avans) || 0)).toLocaleString('ro-RO')}{r.avans_termen ? ` · ${dep ? 'depășit ' : 'până '}${r.avans_termen.slice(8, 10)}.${r.avans_termen.slice(5, 7)}` : ''}</div> })()}</td>
-                      <td><Badge color={DECONT_COLOR[r.status_decont]||'gray'}>{r.status_decont}</Badge></td>
-                      <td><Badge color={FACTURARE_COLOR[r.status_facturare]||'gray'}>{STATUS_FACTURARE_LABEL[r.status_facturare]||'Nefacturat'}</Badge></td>
+                      <td className="mobile-hide"><Badge color={DECONT_COLOR[r.status_decont]||'gray'}>{r.status_decont}</Badge></td>
+                      <td className="mobile-hide"><Badge color={FACTURARE_COLOR[r.status_facturare]||'gray'}>{STATUS_FACTURARE_LABEL[r.status_facturare]||'Nefacturat'}</Badge></td>
                       <td onClick={e=>e.stopPropagation()}>
                         <div style={{display:'flex',gap:4,alignItems:'center'}}>
                           {r.telefon_client && (

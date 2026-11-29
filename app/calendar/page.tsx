@@ -113,6 +113,9 @@ export default function CalendarPage() {
   useEffect(()=>{ const f=()=>setLatEcran(window.innerWidth); f(); window.addEventListener('resize',f); return ()=>window.removeEventListener('resize',f) },[])
   // pop-up mic la trecerea mouse-ului peste rezervare (cerut direct: nume, prenume, telefon si locatie)
   const [hover, setHover] = useState<{rez:Rez;x:number;y:number}|null>(null)
+  // telefon: o apasare = doar fisa scurta (previz), apasare dubla = rezervarea; apasare langa = dispare
+  const [previz, setPreviz] = useState<{rez:Rez;x:number;y:number}|null>(null)
+  const ultimaAtingere = useRef<{id:string;t:number}|null>(null)
   const [culoareEroare, setCuloareEroare] = useState<string|null>(null)
   useEffect(()=>{ setCuloareEroare(null) },[tooltip?.rez.id])
   // asistentul stie ce rezervare ai deschis in calendar
@@ -468,7 +471,8 @@ export default function CalendarPage() {
 
   // pe telefon coloana apartamentelor e ingusta (cod + nume pe doua randuri), ca sa ramana loc pentru zile
   const mobil   = latEcran>0 && latEcran<760
-  const LABEL_W = mobil ? 100 : 160
+  // telefon (cerut direct): coloana apartamentelor mai ingusta (doar codul + numele mic) si randuri mai joase -> mai multe pe ecran
+  const LABEL_W = mobil ? 66 : 160
   // derulare la ziua de azi: 2 zile inainte raman vizibile, langa coloana cu apartamentele (care e lipita in stanga)
   useEffect(()=>{
     if(!cereScrollAzi) return
@@ -510,9 +514,18 @@ export default function CalendarPage() {
   },[perioada?.start,perioada?.end,apts.length])  // eslint-disable-line react-hooks/exhaustive-deps
   const inPerioada=(ds:string)=>!!perioada&&ds>=perioada.start&&ds<=(perioada.end?isoDate(+perioada.end.slice(0,4),+perioada.end.slice(5,7)-1,+perioada.end.slice(8,10)-1):perioada.start)
   // zilele mai late pe ecran mare (cerut direct: „puțin mai late secțiunile pe zile, să vedem detalii mai avansate”); pe telefon raman 44
-  const COL_W   = latEcran>0 && latEcran<760 ? 44 : 66
-  const ROW_H   = viewMode==='sume' ? 76 : 56
+  // telefon: zilele la fel de late ca pe PC (cerut direct: „mai lungă fiecare secțiune de zi, să vedem mai multe detalii”)
+  const COL_W   = 66
+  const ROW_H   = viewMode==='sume' ? (mobil ? 64 : 76) : (mobil ? 44 : 56)
   const HDR_H   = 52
+
+  // telefon: prima apasare -> fisa scurta; a doua pe aceeasi rezervare in 400 ms -> rezervarea (fereastra de editare)
+  const atingeRez=(r:Rez,x:number,y:number)=>{
+    const acum=Date.now(), u=ultimaAtingere.current
+    if(u&&u.id===r.id&&acum-u.t<400){ ultimaAtingere.current=null; setPreviz(null); setTooltip(null); setEditId(r.id); return }
+    ultimaAtingere.current={id:r.id,t:acum}
+    setTooltip(null); setPreviz({rez:r,x,y})
+  }
 
   if(loadError) return <ConnectionError onRetry={()=>load()}/>
 
@@ -618,7 +631,7 @@ export default function CalendarPage() {
 
         {/* ── Grid ── */}
         <div ref={gridRef} data-grila-calendar style={{ flex:1, overflowX:'auto', overflowY:'auto', userSelect:'none' }}
-          onClick={e=>{ if(!(e.target as HTMLElement).closest('[data-rez]')) setTooltip(null); if(!(e.target as HTMLElement).closest('[data-mentenanta]')) setMentSel(null) }}>
+          onClick={e=>{ if(!(e.target as HTMLElement).closest('[data-rez]')){ setTooltip(null); setPreviz(null) } if(!(e.target as HTMLElement).closest('[data-mentenanta]')) setMentSel(null) }}>
           <div style={{ minWidth: LABEL_W + zileVizibile*COL_W + (viewMode==='sume'?90:0) }}>
 
             {/* Day headers */}
@@ -671,9 +684,9 @@ export default function CalendarPage() {
                 <div key={apt.id} style={{ display:'flex', borderBottom:'1px solid rgba(159,215,255,0.07)', background:ai%2===0?'rgba(255,255,255,0.015)':'transparent', height:ROW_H }}>
 
                   {/* Label */}
-                  <div title={apt.nume} style={{ width:LABEL_W, flexShrink:0, height:ROW_H, display:'flex', flexDirection:mobil?'column':'row', alignItems:mobil?'flex-start':'center', justifyContent:'center', gap:mobil?3:10, padding:mobil?'0 8px':'0 14px', borderRight:'1px solid rgba(159,215,255,0.1)', borderLeft:`3px solid ${isOccToday?'rgba(74,222,128,0.6)':'rgba(77,163,255,0.2)'}`, position:'sticky', left:0, background:ai%2===0?'rgba(8,18,36,0.98)':'rgba(6,14,26,0.98)', zIndex:5 }}>
-                    {apt.nota && <span style={{ fontSize:mobil?10:11, fontWeight:700, color:'#4DA3FF', background:'rgba(77,163,255,0.15)', padding:mobil?'2px 6px':'3px 8px', borderRadius:6, flexShrink:0, fontFamily:'monospace' }}>{apt.nota}</span>}
-                    <span style={{ fontSize:mobil?11:13, fontWeight:500, color:'rgba(214,228,244,0.9)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'100%' }}>{apt.nume}</span>
+                  <div title={apt.nume} style={{ width:LABEL_W, flexShrink:0, height:ROW_H, display:'flex', flexDirection:mobil?'column':'row', alignItems:mobil?'flex-start':'center', justifyContent:'center', gap:mobil?2:10, padding:mobil?'0 5px':'0 14px', borderRight:'1px solid rgba(159,215,255,0.1)', borderLeft:`3px solid ${isOccToday?'rgba(74,222,128,0.6)':'rgba(77,163,255,0.2)'}`, position:'sticky', left:0, background:ai%2===0?'rgba(8,18,36,0.98)':'rgba(6,14,26,0.98)', zIndex:5 }}>
+                    {apt.nota && <span style={{ fontSize:mobil?10:11, fontWeight:700, color:'#4DA3FF', background:'rgba(77,163,255,0.15)', padding:mobil?'1px 5px':'3px 8px', borderRadius:6, flexShrink:0, fontFamily:'monospace' }}>{apt.nota}</span>}
+                    <span style={{ fontSize:mobil?9.5:13, fontWeight:500, color:'rgba(214,228,244,0.9)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'100%' }}>{apt.nume}</span>
                   </div>
 
                   {/* Cells */}
@@ -703,6 +716,7 @@ export default function CalendarPage() {
                       <div key={d}
                         onMouseDown={e=>{
                           if(r){return} // nu incep drag pe rezervare existenta
+                          if(mobil&&(previz||tooltip)){ e.preventDefault(); setPreviz(null); setTooltip(null); return }
                           e.preventDefault()
                           setDragStart({aptId:apt.id,day:d})
                           setDragEnd(d)
@@ -733,12 +747,13 @@ export default function CalendarPage() {
                             <div data-rez="1" data-culoare={culoareRez(r)||undefined} title={culoareRez(r)?CULORI_REZ[culoareRez(r)!].sens:undefined}
                               onClick={e=>{
                                 e.stopPropagation()
+                                if(mobil){ atingeRez(r,e.clientX,e.clientY); return }
                                 setCalcSel(prev=>{const n=new Map(prev);n.has(r.id)?n.delete(r.id):n.set(r.id,r);return n})
                                 if(viewMode==='rez') setTooltip(t=>t?.rez.id===r.id?null:{rez:r,x:e.clientX,y:e.clientY})
                               }}
-                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:4, width:span*COL_W-8, background:style.bg, borderRadius:8, display:'flex', flexDirection:'column', alignItems:'flex-start', justifyContent:'center', paddingLeft:12, overflow:'hidden', cursor:'pointer', zIndex:4, outline:calcSel.has(r.id)?'3px solid #fff':'none', opacity:calcSel.size>0&&!calcSel.has(r.id)?0.55:1, transition:'opacity .15s,outline .1s' }}
-                              onMouseEnter={e=>{ e.currentTarget.style.filter='brightness(1.15)'; if(!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
-                              onMouseMove={e=>{ if(!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
+                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:4, width:span*COL_W-8, background:style.bg, borderRadius:8, display:'flex', flexDirection:'column', alignItems:'flex-start', justifyContent:'center', paddingLeft:12, overflow:'hidden', cursor:'pointer', zIndex:4, touchAction:'manipulation', outline:calcSel.has(r.id)||previz?.rez.id===r.id?'3px solid #fff':'none', opacity:calcSel.size>0&&!calcSel.has(r.id)?0.55:1, transition:'opacity .15s,outline .1s' }}
+                              onMouseEnter={e=>{ if(mobil) return; e.currentTarget.style.filter='brightness(1.15)'; if(!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
+                              onMouseMove={e=>{ if(!mobil&&!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
                               onMouseLeave={e=>{ e.currentTarget.style.filter=''; setHover(h=>h?.rez.id===r.id?null:h) }}>
                               {viewMode==='sume'
                                 ? (()=>{
@@ -794,10 +809,10 @@ export default function CalendarPage() {
                           const tailStyle = csR(tail)
                           return (
                             <div data-rez="1"
-                              onClick={e=>{ e.stopPropagation(); if(viewMode==='rez') setTooltip(t=>t?.rez.id===tail.id?null:{rez:tail,x:e.clientX,y:e.clientY}) }}
+                              onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(tail,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===tail.id?null:{rez:tail,x:e.clientX,y:e.clientY}) }}
                               style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:0, width:COL_W/2-2, background:tailStyle.bg, borderRadius:'0 6px 6px 0', display:'flex', alignItems:'center', justifyContent:'flex-end', paddingRight:4, overflow:'hidden', cursor:'pointer', zIndex:4, opacity:0.7 }}
-                              onMouseEnter={e=>{ e.currentTarget.style.filter='brightness(1.2)'; setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
-                              onMouseMove={e=>setHover({rez:tail,x:e.clientX,y:e.clientY})}
+                              onMouseEnter={e=>{ if(mobil) return; e.currentTarget.style.filter='brightness(1.2)'; setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
+                              onMouseMove={e=>{ if(!mobil) setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
                               onMouseLeave={e=>{ e.currentTarget.style.filter=''; setHover(h=>h?.rez.id===tail.id?null:h) }}>
                               <span style={{ fontSize:9, color:tailStyle.text, whiteSpace:'nowrap' }}>CO</span>
                             </div>
@@ -1190,16 +1205,17 @@ Echipa AB Homes Iași`)}
         )
       })()}
 
-      {hover && !tooltip && !isDragging && (()=>{
-        const h=hover.rez, cul=culoareRez(h)
-        const w=260, left=Math.min(hover.x+16, window.innerWidth-w-12), top=hover.y+18+150>window.innerHeight ? hover.y-150 : hover.y+18
+      {(previz || (hover && !mobil)) && !tooltip && !isDragging && (()=>{
+        const hv=(previz||hover)!, h=hv.rez, cul=culoareRez(h)
+        const w=260, left=Math.max(8,Math.min(hv.x+(previz?-w/2:16), window.innerWidth-w-8)), top=hv.y+18+150>window.innerHeight ? hv.y-160 : hv.y+18
         return (
-          <div data-hover-rez style={{ position:'fixed', left, top, width:w, zIndex:90, pointerEvents:'none', background:'rgba(8,18,36,0.97)', border:'1px solid rgba(159,215,255,0.2)', borderLeft:`3px solid ${csR(h).bg}`, borderRadius:10, padding:'10px 12px', boxShadow:'0 10px 30px rgba(0,0,0,0.55)', fontSize:12, color:'rgba(214,228,244,0.85)', display:'flex', flexDirection:'column', gap:4 }}>
+          <div data-hover-rez data-previz-rez={previz?'1':undefined} style={{ position:'fixed', left, top, width:w, zIndex:90, pointerEvents:'none', background:'rgba(8,18,36,0.97)', border:'1px solid rgba(159,215,255,0.2)', borderLeft:`3px solid ${csR(h).bg}`, borderRadius:10, padding:'10px 12px', boxShadow:'0 10px 30px rgba(0,0,0,0.55)', fontSize:12, color:'rgba(214,228,244,0.85)', display:'flex', flexDirection:'column', gap:4 }}>
             <div style={{ fontSize:14, fontWeight:700, color:'#fff', lineHeight:1.25, wordBreak:'break-word' }}>{h.nume_client||'—'}</div>
             <div style={{ fontFamily:'monospace' }}>📞 {h.telefon_client||'fără telefon'}</div>
             <div>📍 <b style={{ color:'#fff', fontWeight:600 }}>{h.apartament?.nume||'—'}</b>{h.apartament?.adresa?<span style={{ color:'rgba(159,215,255,0.55)' }}> · {h.apartament.adresa}</span>:null}</div>
             <div style={{ color:'rgba(159,215,255,0.55)' }}>{h.data_checkin?.slice(8,10)}.{h.data_checkin?.slice(5,7)} → {h.data_checkout?.slice(8,10)}.{h.data_checkout?.slice(5,7)} · {h.nr_nopti||nightsBetween(h.data_checkin,h.data_checkout)} nopți{h.nr_persoane?` · ${h.nr_persoane} pers.`:''} · {h.canal}</div>
             {cul && <div style={{ color:CULORI_REZ[cul].bg==='#FACC15'?'#FDE047':'#FCA5A5', fontWeight:600 }}>{CULORI_REZ[cul].icon} {CULORI_REZ[cul].sens}</div>}
+            {previz && <div style={{ fontSize:11, color:'rgba(159,215,255,0.45)', marginTop:2 }}>Apasă de două ori pe rezervare ca s-o deschizi</div>}
           </div>
         )
       })()}
@@ -1335,7 +1351,7 @@ Echipa AB Homes Iași`)}
       )}
 
       {/* ── Calculator panel ── */}
-      {calcSel.size>0&&(()=>{
+      {calcSel.size>0&&!mobil&&(()=>{
         const items=Array.from(calcSel.values())
         const total=Math.round(items.reduce((s,r)=>s+proRataMonth(r,year,month),0))
         const totalNet=Math.round(items.reduce((s,r)=>s+netAprox(proRataMonth(r,year,month),r.canal),0))

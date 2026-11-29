@@ -188,6 +188,7 @@ export default function DashboardPage() {
   // apartamente marcate „Eliberat” azi in Curatenie -> reminderul de check-out al oaspetelui iese singur din mesaje
   // (cerut direct: „nu mai avem de ce să-l trimitem dacă s-a eliberat”)
   const [eliberateIds,setEliberateIds]=useState<Set<string>>(new Set())
+  const [eliberezId,setEliberezId]=useState<string|null>(null)
   // starea curateniei azi pe apartament (Sosiri: gata -> primul, in ordinea orei)
   const [curatenieAzi,setCuratenieAzi]=useState<Record<string,{status:string;ora?:string|null}>>({})
   const aplicaCuratenie=(rows:any[]|null)=>{ if(!rows) return
@@ -949,6 +950,37 @@ export default function DashboardPage() {
     )
   }
 
+  // „Setează liber” din Check-out astăzi (cerut direct, pentru telefon): exact ce face „Eliberat” din Curățenie -
+  // curatenie_status.eliberat pe ziua de azi + notificare la echipă; a doua apăsare anulează
+  const comutaEliberat=async(r:any)=>{
+    const aptId=r.apartament?.id, nota=r.apartament?.nota||r.apartament?.nume||''
+    if(!aptId||eliberezId) return
+    const isEl=eliberateIds.has(aptId), azi=aziLocal()
+    const ora=new Date().toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'})
+    setEliberezId(aptId)
+    try{
+      const {data:ex,error:e0}=await supabase.from('curatenie_status').select('id').eq('apartament_id',aptId).eq('data',azi).maybeSingle()
+      if(e0) throw e0
+      const {error}=ex?.id
+        ?await supabase.from('curatenie_status').update({eliberat:!isEl,eliberat_la:isEl?null:ora}).eq('id',ex.id)
+        :await supabase.from('curatenie_status').insert({apartament_id:aptId,data:azi,status:'liber',eliberat:!isEl,eliberat_la:isEl?null:ora})
+      if(error) throw error
+      setEliberateIds(p=>{const n=new Set(p); if(isEl) n.delete(aptId); else n.add(aptId); return n})
+      const titlu=isEl?`⏳ ${nota} — Oaspeții nu au plecat`:`🚪 ${nota} — Eliberat! Poți merge`
+      fetch('/api/push-send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:titlu,body:isEl?'Marcat ca neeliberat':`Eliberat la ${ora}`,url:'/staff',tag:'eliberat-'+aptId,tip:'eliberat'})}).catch(()=>{})
+      supabase.from('notificari').insert({mesaj:titlu,tip:'eliberat',citit:false,url:'/staff'}).then(()=>{})
+      void citesteCuratenie()
+    }catch(e:any){ alert('Nu s-a putut salva: '+(e?.message||e)) }
+    finally{ setEliberezId(null) }
+  }
+  const butonLiber=(r:any)=>{ const aid=r.apartament?.id; if(!aid) return null
+    const el=eliberateIds.has(aid), lucrez=eliberezId===aid
+    return <button type="button" data-seteaza-liber={el?'da':'nu'} disabled={lucrez} onClick={e=>{e.stopPropagation();void comutaEliberat(r)}}
+      title={el?'Apasă din nou dacă oaspeții nu au plecat totuși':'Marchează apartamentul eliberat - echipa de curățenie e anunțată'}
+      style={{flexShrink:0,display:'inline-flex',alignItems:'center',gap:5,padding:'7px 12px',borderRadius:8,cursor:lucrez?'wait':'pointer',fontSize:12,fontWeight:700,whiteSpace:'nowrap',
+        border:`1px solid ${el?'rgba(74,222,128,0.45)':'rgba(192,132,252,0.45)'}`,background:el?'rgba(74,222,128,0.12)':'rgba(192,132,252,0.12)',color:el?'#7FCFA0':'#C9B3F0',opacity:lucrez?0.6:1}}>
+      {lucrez?'Se salvează…':el?'✓ Eliberat':'🚪 Setează liber'}</button> }
+
   if(loading)return<><PageHeader title="Dashboard"/><PageLoading/></>
   if(loadError)return(<><PageHeader title="Dashboard"/><ConnectionError onRetry={()=>loadData()}/></>)
 
@@ -976,7 +1008,11 @@ export default function DashboardPage() {
           .grafice-grid { display: none !important; }
           .prognoza-card { display: none !important; }
           .dash-topbar-date { display: none !important; }
+          /* telefon: doar ce trebuie pe teren (cerut direct) - fara cifre, incasari, prognoza, grafice, plati */
+          .dash-doar-pc { display: none !important; }
+          .co-ascuns-pc { display: block !important; }
         }
+        .co-ascuns-pc { display: none; }
         @media (max-width: 560px) {
           .mesaje-overlay { padding: 0 !important; align-items: flex-end !important; }
           .mesaje-sheet { max-height: 94vh !important; border-radius: 16px 16px 0 0 !important; padding: 14px !important; }
@@ -1029,7 +1065,7 @@ export default function DashboardPage() {
         })()}
 
         {/* KPI STRIP */}
-        <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}} className="kpi-grid">
+        <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}} className="kpi-grid dash-doar-pc">
           {[
             {label:'APARTAMENTE',value:stats.apartamenteActive,accent:'#7FA8E0',icon:<Building2 size={12}/>,sub:'active',at:statsAT&&{v:statsAT.apartamente,txt:`${statsAT.apartamente} cu rezervări`,acum:stats.apartamenteActive}},
             {label:'REZERVĂRI LUNA',value:stats.rezervariActive,accent:'#A9C8E8',icon:<CalendarCheck size={12}/>,sub:lunaLabel.split(' ')[0],at:statsAT&&{v:statsAT.rezervari,txt:String(statsAT.rezervari),acum:stats.rezervariActive}},
@@ -1061,7 +1097,7 @@ export default function DashboardPage() {
         </div>
 
         {/* ══ FATA DE ANUL TRECUT + PROGNOZA (luna curenta si urmatoare) ══ */}
-        <FataDeAnulTrecut/>
+        <div className="dash-doar-pc"><FataDeAnulTrecut/></div>
 
         <div className="prognoza-card">
         {/* ══ PROGNOZA LUNA VIITOARE ══ */}
@@ -1125,7 +1161,7 @@ export default function DashboardPage() {
         </div>
 
         {/* ══ INCASARI NETE PER LOCATIE ══ */}
-        <div className="fx-panel" style={panel}>
+        <div className="fx-panel dash-doar-pc" style={panel}>
             <div style={panelHdr}>
               <div style={{display:'flex',alignItems:'center',gap:7}}>
                 <TrendingUp size={12} color="#7FCFA0"/>
@@ -1177,7 +1213,7 @@ export default function DashboardPage() {
           </div>
 
           {/* CHECK-OUT AZI */}
-          {!coMesajeTrimise&&<div className="fx-panel" style={panel} data-panou="co">
+          <div className={'fx-panel'+(coMesajeTrimise?' co-ascuns-pc':'')} style={panel} data-panou="co">
             <div data-panou-antet="co" role="button" tabIndex={0} onClick={()=>comutaPanou('co')} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();comutaPanou('co')}}} style={{...panelHdr,cursor:'pointer',userSelect:'none',borderBottom:deschisePanouri['co']?panelHdr.borderBottom:'none'}}>
               <div style={{display:'flex',alignItems:'center',gap:7}}>
                 <LogOut size={12} color="#B29BD9"/>
@@ -1191,14 +1227,18 @@ export default function DashboardPage() {
                 </button>
               )}<ChevronDown size={13} color="rgba(190,200,235,0.55)" style={{transform:deschisePanouri['co']?'rotate(180deg)':'none',transition:'transform .2s'}}/></span>
             </div>
-            {!deschisePanouri['co']&&checkoutAzi.length>0&&<div data-panou-rezumat style={{padding:'8px 14px 10px',display:'flex',flexWrap:'wrap' as const,gap:6}}>{checkoutAzi.map((r:any)=><span key={r.id} style={{fontSize:12,color:'rgba(214,228,244,0.75)',padding:'2px 8px',borderRadius:999,border:'1px solid rgba(160,170,230,0.14)',background:'rgba(255,255,255,0.02)',whiteSpace:'nowrap'}}>{firstName(r.nume_client||'')}{r.apartament?.nota?<b style={{color:'#7FA8E0',fontWeight:600}}> · {r.apartament.nota}</b>:null}</span>)}</div>}
+            {!deschisePanouri['co']&&checkoutAzi.length>0&&<div data-panou-rezumat style={{padding:'8px 10px 10px',display:'flex',flexDirection:'column',gap:6}}>{checkoutAzi.map((r:any)=>(
+              <div key={r.id} data-co-rand style={{display:'flex',alignItems:'center',gap:8,padding:'6px 8px 6px 12px',borderRadius:9,border:'1px solid rgba(160,170,230,0.14)',background:'rgba(255,255,255,0.02)'}}>
+                <span style={{flex:1,minWidth:0,fontSize:12.5,color:'rgba(214,228,244,0.85)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.apartament?.nota?<b style={{color:'#7FA8E0',fontWeight:700,fontFamily:'monospace',marginRight:6}}>{r.apartament.nota}</b>:null}{r.nume_client||'—'}</span>
+                {butonLiber(r)}
+              </div>))}</div>}
             {deschisePanouri['co']&&<div style={{padding:'10px',display:'flex',flexDirection:'column',gap:8}}>
               {checkoutAzi.length===0
                 ?<div style={{padding:'16px',textAlign:'center',fontSize:12,color:'rgba(159,215,255,0.25)'}}>Niciun check-out astăzi</div>
-                :checkoutAzi.map(r=><GuestCard key={r.id} r={r} type="checkout"/>)
+                :checkoutAzi.map(r=><div key={r.id} style={{display:'flex',flexDirection:'column',gap:6}}><GuestCard r={r} type="checkout"/><div style={{display:'flex',justifyContent:'flex-end'}}>{butonLiber(r)}</div></div>)
               }
             </div>}
-          </div>}
+          </div>
 
           {/* REZERVARI ACTIVE ACUM */}
           <div className="fx-panel" style={panel} data-panou="rc">
@@ -1485,7 +1525,7 @@ export default function DashboardPage() {
         </div>
 
         {/* ══ PLĂȚI SCADENTE ══ */}
-        <div className="fx-panel" style={panel}>
+        <div className="fx-panel dash-doar-pc" style={panel}>
           <div style={panelHdr}>
             <div style={{display:'flex',alignItems:'center',gap:8}}>
               <span style={panelTitle}>Plăți scadente — următoarele 14 zile</span>
@@ -1589,7 +1629,7 @@ export default function DashboardPage() {
           const thS:React.CSSProperties={padding:'6px 10px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'rgba(159,215,255,0.35)',textTransform:'uppercase',letterSpacing:'0.5px',borderBottom:'1px solid rgba(159,215,255,0.08)',whiteSpace:'nowrap'}
           const tdS:React.CSSProperties={padding:'7px 10px',fontSize:12,borderBottom:'1px solid rgba(159,215,255,0.04)',whiteSpace:'nowrap'}
           return(
-            <div className="fx-panel" style={{...panel,marginTop:8}}>
+            <div className="fx-panel dash-doar-pc" style={{...panel,marginTop:8}}>
               <div style={panelHdr}>
                 <span style={panelTitle}>Rezervări {lunaLabel} — verificare calcul</span>
                 <span style={{fontSize:11.5,color:'rgba(159,215,255,0.35)',fontFamily:'monospace'}}>{rezLunaDsp.length} rez. cu checkin în lună</span>
