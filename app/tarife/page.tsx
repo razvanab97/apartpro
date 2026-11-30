@@ -6,7 +6,7 @@ import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import {
   CHEIE_TARIFE, CANALE, IMPLICIT, COMENZI_RAPIDE, parseTarife, pretLista, prag, recomandat, minimEfectiv, calculeazaZile,
-  parseazaComanda, plusZile, zz, ziSapt, type SetariTarife, type TarifApt, type Ajustare, type Canal, type ZiPret,
+  parseazaComanda, plusZile, zz, ziSapt, fereastraDeparte, urmatoareaCerere, ZILE_IASI, ZILE_SAPT, type SetariTarife, type TarifApt, type Ajustare, type Canal, type ZiPret, type ZiCerere,
 } from '@/lib/tarife'
 
 // Setare prețuri (vezi lib/tarife.ts). O singură pagină, de sus în jos: comandă rapidă → comisioane platforme → prețul
@@ -48,6 +48,8 @@ export default function TarifePage() {
   const [incarcat, setIncarcat] = useState(false), [eroare, setEroare] = useState(''), [salvez, setSalvez] = useState(false), [mesaj, setMesaj] = useState('')
   const [cmd, setCmd] = useState(''), [aptCal, setAptCal] = useState(''), [ziSel, setZiSel] = useState<ZiPret | null>(null)
   const [perForm, setPerForm] = useState<Omit<Ajustare, 'id'> | null>(null)
+  const [zcForm, setZcForm] = useState<Omit<ZiCerere, 'id'> | null>(null)
+  const [lunaCal, setLunaCal] = useState(0)   // 0 = luna curenta ... 12
 
   async function load() {
     setEroare('')
@@ -99,7 +101,7 @@ export default function TarifePage() {
 
   // ── calendarul de preturi
   const aptC = apts.find(a => a.id === aptCal)
-  const zileCal = useMemo(() => aptC && Number(tarif(aptC).pret) > 0 ? calculeazaZile({ aptId: aptC.id, t: tarif(aptC), set, rez, blocari: bl, azi, de: azi, zile: 60 }) : [],
+  const zileCal = useMemo(() => aptC && Number(tarif(aptC).pret) > 0 ? calculeazaZile({ aptId: aptC.id, t: tarif(aptC), set, rez, blocari: bl, azi, de: azi, zile: 365 }) : [],
     [aptC, set, rez, bl, azi, costAuto])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const fara = Object.values(set.apts).filter(t => Number(t.pret) > 0).length
@@ -195,12 +197,33 @@ export default function TarifePage() {
           <div style={sub}>Se aplică singure pe fiecare zi, la toate apartamentele. Reducerile nu coboară niciodată sub „Minim”.</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {([
-              ['weekend', 'Weekend mai scump', <>Nopțile de vineri și sâmbătă <Num data="weekend" w={78} v={sm.weekend.procent} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, weekend: { ...s.smart.weekend, procent: n ?? 0 } } }))} /> mai scumpe</>],
+              ['zileSapt', 'Preț pe zilele săptămânii', <span style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                <span>Fiecare noapte are procentul ei față de prețul de bază — crescător de duminică spre sâmbătă:</span>
+                <span data-curba style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 5, maxWidth: 520 }}>
+                  {[0, 1, 2, 3, 4, 5, 6].map(i => <label key={i} style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'stretch', minWidth: 0 }}>
+                    <span style={{ fontSize: 10.5, color: i >= 5 ? C.warn : C.dim, textAlign: 'center', fontWeight: 700 }}>{ZILE_SAPT[i].slice(0, 2)}</span>
+                    <input data-curba-zi={i} type="number" value={sm.zileSapt.procente[i]} onChange={e => setSet(s => { const pr = [...s.smart.zileSapt.procente]; pr[i] = Number(e.target.value) || 0; return { ...s, smart: { ...s.smart, zileSapt: { ...s.smart.zileSapt, procente: pr } } } })} className="curba-inp" style={{ ...inp, padding: '6px 0', textAlign: 'center', fontSize: 12.5, minWidth: 0 }} />
+                    <span style={{ fontSize: 10, color: C.faint, textAlign: 'center' }}>{Math.round(300 * (1 + (sm.zileSapt.procente[i] || 0) / 100))}</span>
+                  </label>)}
+                </span>
+                <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, color: C.faint }}>% față de bază · dedesubt: exemplu la 300 lei ·</span>
+                  {([['Crescător Du→Sâ', [0, 2, 4, 6, 8, 20, 25]], ['Crescător accentuat', [0, 3, 6, 9, 12, 30, 35]], ['Doar vineri + sâmbătă', [0, 0, 0, 0, 0, 15, 15]]] as [string, number[]][]).map(([n, v]) =>
+                    <button key={n} type="button" data-curba-preset onClick={() => setSet(s => ({ ...s, smart: { ...s.smart, zileSapt: { ...s.smart.zileSapt, procente: [...v] } } }))} style={{ ...btn, padding: '3px 9px', fontSize: 11, fontWeight: 500 }}>{n}</button>)}
+                </span>
+              </span>],
+              ['departe', 'Calendar deschis tot anul — rezervări din timp', (() => { const [a, b] = fereastraDeparte(azi, sm.departe.deLa, sm.departe.luni), urm = fereastraDeparte(plusZile(azi.slice(0, 7) + '-01', 32), sm.departe.deLa, sm.departe.luni)
+                const luna = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('ro-RO', { month: 'long', year: 'numeric' })
+                return <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>Lunile de peste <Num data="departe-dela" w={64} v={sm.departe.deLa} on={n => setSet(s => ({ ...s, smart: { ...s.smart, departe: { ...s.smart.departe, deLa: Math.max(0, Math.min(11, n ?? 0)) } } }))} /> luni, timp de <Num data="departe-luni" w={64} v={sm.departe.luni} on={n => setSet(s => ({ ...s, smart: { ...s.smart, departe: { ...s.smart.departe, luni: Math.max(1, Math.min(12, n ?? 1)) } } }))} /> luni: preț <Num data="departe-procent" w={78} v={sm.departe.procent} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, departe: { ...s.smart.departe, procent: n ?? 0 } } }))} /> mai mare și minim <Num data="departe-min" w={64} v={sm.departe.minNopti} on={n => setSet(s => ({ ...s, smart: { ...s.smart, departe: { ...s.smart.departe, minNopti: Math.max(1, n ?? 1) } } }))} /> nopți</span>
+                  <span data-departe-acum style={{ color: C.acc, fontWeight: 600 }}>Acum: {luna(a)} – {luna(b)} · din {new Date(azi.slice(0, 7) + '-01T12:00:00').getMonth() === 11 ? 'ianuarie' : new Date(plusZile(azi.slice(0, 7) + '-01', 32) + 'T12:00:00').toLocaleDateString('ro-RO', { month: 'long' })} trece singur pe {luna(urm[0])} – {luna(urm[1])}</span>
+                  <span style={{ fontSize: 11.5, color: C.faint }}>Prețurile și disponibilitatea se calculează pentru 12 luni înainte, deci calendarul rămâne mereu deschis. Minimul de nopți oprește rezervările de o singură noapte departe în viitor; golurile scurte dintre rezervări rămân rezervabile (regula „Goluri”).</span>
+                </span> })()],
               ['ocupare', 'Cerere mare', <>Când luna e ocupată peste <Num w={78} v={sm.ocupare.prag} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, ocupare: { ...s.smart.ocupare, prag: n ?? 0 } } }))} />, nopțile rămase cresc cu <Num w={78} v={sm.ocupare.procent} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, ocupare: { ...s.smart.ocupare, procent: n ?? 0 } } }))} /></>],
               ['ultimulMinut', 'Ultimul minut', <>Nopțile încă libere în următoarele <Num w={70} v={sm.ultimulMinut.zile} on={n => setSet(s => ({ ...s, smart: { ...s.smart, ultimulMinut: { ...s.smart.ultimulMinut, zile: n ?? 0 } } }))} /> zile scad cu <Num w={78} v={sm.ultimulMinut.procent} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, ultimulMinut: { ...s.smart.ultimulMinut, procent: n ?? 0 } } }))} /></>],
               ['gol', 'Goluri între rezervări', <>Goluri de până la <Num w={70} v={sm.gol.nopti} on={n => setSet(s => ({ ...s, smart: { ...s.smart, gol: { ...s.smart.gol, nopti: n ?? 0 } } }))} /> nopți scad cu <Num w={78} v={sm.gol.procent} suf="%" on={n => setSet(s => ({ ...s, smart: { ...s.smart, gol: { ...s.smart.gol, procent: n ?? 0 } } }))} />, iar minimul de nopți devine cât golul</>],
             ] as [keyof SetariTarife['smart'], string, React.ReactNode][]).map(([k, titlu, txt]) => { const r = (sm as any)[k] as { activ: boolean }; return (
-              <div key={k} data-strategie={k} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 10, border: `1px solid ${r.activ ? 'rgba(74,222,128,0.25)' : C.line}`, background: r.activ ? 'rgba(22,163,74,0.05)' : 'transparent', opacity: r.activ ? 1 : 0.65 }}>
+              <div key={k} data-strategie={k} className="strat-rand" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 10, border: `1px solid ${r.activ ? 'rgba(74,222,128,0.25)' : C.line}`, background: r.activ ? 'rgba(22,163,74,0.05)' : 'transparent', opacity: r.activ ? 1 : 0.65 }}>
                 <Comutator data={k} on={r.activ} set={v => setSet(s => ({ ...s, smart: { ...s.smart, [k]: { ...(s.smart as any)[k], activ: v } } }))} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{titlu}</div>
@@ -217,10 +240,44 @@ export default function TarifePage() {
           </div>
         </Card>
 
+        {/* 5a · ZILE CU CERERE MARE (se repeta anual) */}
+        <Card style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+            <div><div style={h2}>🔥 Zile cu cerere mare în Iași — în fiecare an</div><div style={sub}>Se repetă singure an de an (Paștele se calculează pentru fiecare an). Se adaugă peste prețul zilei din săptămână; dacă se suprapun două, contează cea mai mare.</div></div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {ZILE_IASI.some(z => !(set.zileCerere || []).some(x => x.nume === z.nume)) && <button data-adauga-iasi style={{ ...btn, color: C.warn, borderColor: 'rgba(251,191,36,0.4)' }} onClick={() => setSet(s => ({ ...s, zileCerere: [...(s.zileCerere || []), ...ZILE_IASI.filter(z => !(s.zileCerere || []).some(x => x.nume === z.nume)).map(z => ({ ...z, id: nou() }))] }))}>+ Zilele cunoscute din Iași</button>}
+              {!zcForm && <button data-adauga-zi-cerere style={btn} onClick={() => setZcForm({ nume: '', tip: 'data', de: '', pana: '', procent: 30, minNopti: 2, activ: true })}>+ Zi / eveniment</button>}
+            </div>
+          </div>
+          {zcForm && <div data-zc-form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10, padding: 12, borderRadius: 10, border: '1px solid rgba(251,191,36,0.35)', background: 'rgba(245,158,11,0.05)', marginBottom: 10 }}>
+            <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Nume</span><input data-zc-nume value={zcForm.nume} onChange={e => setZcForm(f => f && { ...f, nume: e.target.value })} placeholder="ex. Festivitatea de absolvire, concert Sala Polivalentă" style={inp} /></label>
+            <label><span style={lbl}>Prima noapte (zi.lună)</span><input data-zc-de type="date" value={zcForm.de ? `${azi.slice(0, 4)}-${zcForm.de}` : ''} onChange={e => setZcForm(f => f && { ...f, de: e.target.value.slice(5), pana: f.pana || e.target.value.slice(5) })} style={{ ...inp, colorScheme: 'dark' }} /></label>
+            <label><span style={lbl}>Ultima noapte</span><input data-zc-pana type="date" value={zcForm.pana ? `${azi.slice(0, 4)}-${zcForm.pana}` : ''} onChange={e => setZcForm(f => f && { ...f, pana: e.target.value.slice(5) })} style={{ ...inp, colorScheme: 'dark' }} /></label>
+            <label><span style={lbl}>Preț mai mare cu</span><Num data="zc-procent" v={zcForm.procent} suf="%" on={n => setZcForm(f => f && { ...f, procent: n ?? 0 })} /></label>
+            <label><span style={lbl}>Min. nopți</span><Num v={zcForm.minNopti ?? null} on={n => setZcForm(f => f && { ...f, minNopti: n })} /></label>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button style={btn} onClick={() => setZcForm(null)}>Renunță</button>
+              <button data-zc-salveaza disabled={!zcForm.nume.trim() || !zcForm.de || !zcForm.pana} onClick={() => { setSet(s => ({ ...s, zileCerere: [...(s.zileCerere || []), { ...zcForm, nume: zcForm.nume.trim(), id: nou() }] })); setZcForm(null) }} style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#D97706,#B45309)', color: '#fff', opacity: !zcForm.nume.trim() || !zcForm.de || !zcForm.pana ? 0.5 : 1 }}>Adaugă</button>
+              <span style={{ fontSize: 11, color: C.faint }}>Contează doar ziua și luna — se repetă în fiecare an. Apoi apasă „Salvează modificările” sus.</span>
+            </div>
+          </div>}
+          {!(set.zileCerere || []).length && !zcForm && <div style={{ fontSize: 12.5, color: C.faint }}>Nicio zi adăugată. Apasă „Zilele cunoscute din Iași” (Revelion, Crăciun, Paște, Sf. Parascheva, 1 Decembrie, 1 Mai) și ajustează procentele, apoi adaugă evenimentele care se schimbă de la an la an (absolviri, concerte, festivaluri).</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {(set.zileCerere || []).map(z => { const [a, b] = urmatoareaCerere(z, azi); return <div key={z.id} data-zi-cerere style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: `1px solid ${z.activ ? 'rgba(251,191,36,0.3)' : C.line}`, fontSize: 12.5, flexWrap: 'wrap', opacity: z.activ ? 1 : 0.55 }}>
+              <Comutator on={z.activ} set={v => setSet(s => ({ ...s, zileCerere: s.zileCerere.map(x => x.id === z.id ? { ...x, activ: v } : x) }))} />
+              <b style={{ color: C.text, flex: '1 1 160px' }}>{z.nume}</b>
+              <span style={{ color: C.dim }}>următoarea: {a === b ? zz(a) : `${zz(a)} – ${zz(b)}`}.{b.slice(0, 4)}</span>
+              <Num data="zc-proc" w={82} v={z.procent} suf="%" on={n => setSet(s => ({ ...s, zileCerere: s.zileCerere.map(x => x.id === z.id ? { ...x, procent: n ?? 0 } : x) }))} />
+              <span style={{ color: C.dim, display: 'flex', alignItems: 'center', gap: 4 }}>min <Num w={56} v={z.minNopti ?? null} ph="—" on={n => setSet(s => ({ ...s, zileCerere: s.zileCerere.map(x => x.id === z.id ? { ...x, minNopti: n } : x) }))} /> nopți</span>
+              <button data-sterge-zc onClick={() => setSet(s => ({ ...s, zileCerere: s.zileCerere.filter(x => x.id !== z.id) }))} style={{ ...btn, padding: '3px 9px', color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕</button>
+            </div> })}
+          </div>
+        </Card>
+
         {/* 5 · PERIOADE SPECIALE */}
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>📅 Perioade speciale</div><div style={sub}>Sărbători, evenimente, concerte, sezon: un procent, o sumă sau un preț fix, plus minim de nopți.</div></div>
+            <div><div style={h2}>📅 Perioade speciale (o singură dată)</div><div style={sub}>Pentru o perioadă anume (doar anul acesta): un procent, o sumă sau un preț fix, plus minim de nopți.</div></div>
             {!perForm && <button data-adauga-perioada style={btn} onClick={() => setPerForm({ nume: '', de_la: azi, pana_la: azi, apt: 'toate', tip: 'procent', valoare: 20, minNopti: null, sursa: 'perioada' })}>+ Adaugă perioadă</button>}
           </div>
           {perForm && <div data-perioada-form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, padding: 12, borderRadius: 10, border: '1px solid rgba(167,139,250,0.35)', background: 'rgba(167,139,250,0.05)', marginBottom: 10 }}>
@@ -250,20 +307,28 @@ export default function TarifePage() {
         {/* 6 · CALENDAR PRETURI */}
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>🗓 Prețurile pe zile — următoarele 60 de zile</div><div style={sub}>Prețul încasat pe fiecare noapte după toate regulile; dedesubt, cât apare pe Booking. Apasă pe o zi ca să vezi de ce.{nesalvat ? ' (include modificările nesalvate)' : ''}</div></div>
+            <div><div style={h2}>🗓 Prețurile pe zile — următoarele 12 luni</div><div style={sub}>Prețul încasat pe fiecare noapte după toate regulile; dedesubt, cât apare pe Booking. Apasă pe o zi ca să vezi de ce.{nesalvat ? ' (include modificările nesalvate)' : ''}</div></div>
             <select data-apt-cal value={aptCal} onChange={e => { setAptCal(e.target.value); setZiSel(null) }} style={{ ...inp, width: 'auto', minWidth: 200 }}>{apts.map(a => <option key={a.id} value={a.id}>{a.nota} · {scurt(a.nume)}</option>)}</select>
           </div>
           {aptC && !zileCal.length && <div style={{ fontSize: 12.5, color: C.faint }}>Setează „Vreau să încasez” pentru {aptC.nota} ca să vezi calendarul.</div>}
-          {zileCal.length > 0 && <>
+          {zileCal.length > 0 && (() => { const d0 = new Date(azi.slice(0, 7) + '-01T12:00:00Z'); d0.setUTCMonth(d0.getUTCMonth() + lunaCal); const lk = d0.toISOString().slice(0, 7)
+            const zl = zileCal.filter(d => d.zi.startsWith(lk)), libere = zl.filter(d => d.stare === 'liber'), med = libere.length ? Math.round(libere.reduce((x, d) => x + d.net, 0) / libere.length) : 0
+            return <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <button data-luna-prev disabled={lunaCal <= 0} onClick={() => { setLunaCal(l => l - 1); setZiSel(null) }} style={{ ...btn, padding: '4px 10px', opacity: lunaCal <= 0 ? 0.4 : 1 }}>‹</button>
+              <b data-luna-cal style={{ fontSize: 14, color: C.text, minWidth: 130, textAlign: 'center', textTransform: 'capitalize' }}>{d0.toLocaleDateString('ro-RO', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>
+              <button data-luna-next disabled={lunaCal >= 12} onClick={() => { setLunaCal(l => l + 1); setZiSel(null) }} style={{ ...btn, padding: '4px 10px', opacity: lunaCal >= 12 ? 0.4 : 1 }}>›</button>
+              <span style={{ fontSize: 12, color: C.dim }}>{libere.length} nopți libere{med ? ` · media ${med} lei încasat` : ''}</span>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 4 }}>
               {ZS.slice(1).concat(ZS[0]).map(z => <div key={z} style={{ fontSize: 10.5, color: C.faint, textAlign: 'center', fontWeight: 700 }}>{z}</div>)}
-              {Array.from({ length: (ziSapt(azi) + 6) % 7 }, (_, i) => <div key={'g' + i} />)}
-              {zileCal.map(d => { const bk = pretLista(d.net, set.canale.booking), sel = ziSel?.zi === d.zi, schimbat = d.motive.length > 0
+              {zl.length > 0 && Array.from({ length: (ziSapt(zl[0].zi) + 6) % 7 }, (_, i) => <div key={'g' + i} />)}
+              {zl.map(d => { const bk = pretLista(d.net, set.canale.booking), sel = ziSel?.zi === d.zi, schimbat = d.motive.length > 0
                 const bg = d.stare === 'ocupat' ? 'rgba(77,163,255,0.10)' : d.stare === 'blocat' ? 'rgba(245,158,11,0.10)' : 'rgba(255,255,255,0.025)'
                 return <button key={d.zi} data-zi-pret={d.zi} data-stare={d.stare} onClick={() => setZiSel(sel ? null : d)} style={{ padding: '5px 2px', borderRadius: 7, border: `1px solid ${sel ? '#7BC8FF' : d.stare === 'blocat' ? 'rgba(251,191,36,0.35)' : C.line}`, background: bg, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 0, color: C.text }}>
                   <span style={{ fontSize: 10, color: d.zi === azi ? C.ok : C.faint, fontWeight: 700 }}>{zz(d.zi)}</span>
                   {d.stare === 'ocupat' ? <span style={{ fontSize: 11, color: '#7BC8FF' }}>ocupat</span> : d.stare === 'blocat' ? <span style={{ fontSize: 11, color: C.warn }}>{(d.motivBlocare || 'blocat').slice(0, 2)}</span>
-                    : <><b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: schimbat ? (d.motive.some(m => /−|-\d|Nu coboară/.test(m)) && !d.motive.some(m => /\+/.test(m)) ? C.ok : C.warn) : C.text }}>{d.net}</b><span style={{ fontSize: 9.5, color: C.faint, fontVariantNumeric: 'tabular-nums' }}>B {bk}</span></>}
+                    : <><b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: schimbat ? (d.motive.some(m => /−|-\d|Nu coboară/.test(m)) && !d.motive.some(m => /\+/.test(m)) ? C.ok : C.warn) : C.text }}>{d.net}</b><span style={{ fontSize: 9.5, color: C.faint, fontVariantNumeric: 'tabular-nums' }}>B {bk}{d.minNopti > 1 ? <b style={{ color: C.vio, marginLeft: 3 }}>{d.minNopti}n</b> : null}</span></>}
                 </button> })}
             </div>
             {ziSel && <div data-zi-detalii style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(123,200,255,0.3)', background: 'rgba(77,163,255,0.06)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -273,9 +338,9 @@ export default function TarifePage() {
               {ziSel.stare === 'blocat' && <a href="/calendar" style={{ color: C.acc, fontSize: 12 }}>Vezi / eliberează în Calendar →</a>}
             </div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: C.faint, marginTop: 8 }}>
-              <span><b style={{ color: C.warn }}>■</b> mai scump decât baza</span><span><b style={{ color: C.ok }}>■</b> redus</span><span><b style={{ color: '#7BC8FF' }}>■</b> ocupat</span><span><b style={{ color: C.warn }}>⏳🔧🔒</b> blocat (ținut temporar, mentenanță, proprietar)</span>
+              <span><b style={{ color: C.warn }}>■</b> mai scump decât baza</span><span><b style={{ color: C.ok }}>■</b> redus</span><span><b style={{ color: '#7BC8FF' }}>■</b> ocupat</span><span><b style={{ color: C.warn }}>⏳🔧🔒</b> blocat (ținut temporar, mentenanță, proprietar)</span><span><b style={{ color: C.vio }}>2n</b> = minim 2 nopți</span>
             </div>
-          </>}
+          </> })()}
         </Card>
 
         {/* 7 · 5STARDESK */}
@@ -289,7 +354,8 @@ export default function TarifePage() {
           <div style={{ fontSize: 12, color: C.warn, marginTop: 10 }}>PMS Connect e încă în test: nimic nu pleacă spre Booking / Airbnb până la activare (când primim tokenul de la 5starDesk). Până atunci prețurile de aici sunt reperul pe care îl pui manual în 5starDesk; site-ul le poate folosi când îl legăm.</div>
         </Card>
       </div>
-      <style>{`@media (max-width: 760px){ .tarif-rand{ grid-template-columns: 1fr 1fr !important; } .tarif-rand > div:first-child, .tarif-rand > div:last-child{ grid-column: 1 / -1; } }`}</style>
+      <style>{`.curba-inp::-webkit-inner-spin-button,.curba-inp::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.curba-inp{-moz-appearance:textfield}
+      @media (max-width: 760px){ .strat-rand{ flex-direction: column; align-items: flex-start !important; } .strat-rand > div{ width: 100%; } .tarif-rand{ grid-template-columns: 1fr 1fr !important; } .tarif-rand > div:first-child, .tarif-rand > div:last-child{ grid-column: 1 / -1; } }`}</style>
     </div>
   )
 }

@@ -18,22 +18,34 @@ export type TarifApt = { pret: number; minim?: number | null; minNopti?: number 
 // o ajustare pe o perioadă: perioadă specială (sărbători, evenimente) sau comandă rapidă
 // tip: procent (+/-%), suma (+/- lei la net), fix (prețul net devine exact valoarea)
 export type Ajustare = { id: string; nume: string; de_la: string; pana_la: string; apt: string; tip: 'procent' | 'suma' | 'fix'; valoare: number; minNopti?: number | null; sursa?: 'perioada' | 'comanda'; creat_la?: string }
+// Update 312 (cerut direct: „preț crescător de duminică până sâmbătă, cu vineri și sâmbătă mai ridicate; prețurile pe întreg
+// anul, cu 10% mai mare și minim 2 nopți pentru lunile 3-7 anul viitor, iar cu cât trece o lună regula trece la 4-8, ca să avem
+// mereu deschis, dar cu prețuri și rezervări cu sens, să nu ne blocheze o singură zi; zile pe an în Iași cu cerere mai mare”):
+// - zileSapt: procent pe fiecare noapte a săptămânii (0 = duminică … 6 = sâmbătă); înlocuiește vechea regulă „weekend”
+// - departe: lunile [luna curentă + deLa, + deLa + luni - 1] (calendaristic, se mută singur în fiecare lună) +% și min. nopți
+// - zileCerere: zile care se repetă în fiecare an (dată fixă sau legată de Paștele ortodox), +% și min. nopți
+export type ZiCerere = { id: string; nume: string; tip: 'data' | 'paste'; de?: string; pana?: string; offDe?: number; offPana?: number; procent: number; minNopti?: number | null; activ: boolean }
 export type Smart = {
-  weekend: { activ: boolean; procent: number }
+  weekend: { activ: boolean; procent: number }   // păstrat doar pentru setările vechi (se transformă în zileSapt)
+  zileSapt: { activ: boolean; procente: number[] }
+  departe: { activ: boolean; deLa: number; luni: number; procent: number; minNopti: number }
   ocupare: { activ: boolean; prag: number; procent: number }
   ultimulMinut: { activ: boolean; zile: number; procent: number }
   gol: { activ: boolean; nopti: number; procent: number }
   ocupareTinta: number   // % - pentru pragul de acoperire a cheltuielilor
   profit: number         // % peste prag, pentru prețul recomandat
 }
-export type SetariTarife = { canale: Record<Canal, SetareCanal>; apts: Record<string, TarifApt>; ajustari: Ajustare[]; smart: Smart; trimis5sd: Canal }
+export type SetariTarife = { canale: Record<Canal, SetareCanal>; apts: Record<string, TarifApt>; ajustari: Ajustare[]; smart: Smart; zileCerere: ZiCerere[]; trimis5sd: Canal }
 
 export const IMPLICIT: SetariTarife = {
   canale: { booking: { comision: 15, reducere: 10 }, airbnb: { comision: 15, reducere: 0 }, site: { comision: 0, reducere: 0 } },
   apts: {},
   ajustari: [],
+  zileCerere: [],
   smart: {
     weekend: { activ: true, procent: 15 },
+    zileSapt: { activ: true, procente: [0, 2, 4, 6, 8, 20, 25] },
+    departe: { activ: true, deLa: 4, luni: 5, procent: 10, minNopti: 2 },
     ocupare: { activ: true, prag: 70, procent: 10 },
     ultimulMinut: { activ: true, zile: 3, procent: 10 },
     gol: { activ: true, nopti: 2, procent: 15 },
@@ -54,9 +66,51 @@ export function parseTarife(v: string | null | undefined): SetariTarife {
     canale: { booking: canal('booking'), airbnb: canal('airbnb'), site: canal('site') },
     apts: x.apts && typeof x.apts === 'object' ? x.apts : {},
     ajustari: Array.isArray(x.ajustari) ? x.ajustari.filter((a: any) => a && a.id && a.de_la && a.pana_la && a.apt && ['procent', 'suma', 'fix'].includes(a.tip)) : [],
-    smart: { weekend: reg(s.weekend, I.weekend), ocupare: reg(s.ocupare, I.ocupare), ultimulMinut: reg(s.ultimulMinut, I.ultimulMinut), gol: reg(s.gol, I.gol), ocupareTinta: num(s.ocupareTinta, I.ocupareTinta), profit: num(s.profit, I.profit) },
+    smart: { weekend: reg(s.weekend, I.weekend),
+      // setari vechi fara zileSapt: regula de weekend devine curba (vineri + sambata cu procentul ei)
+      zileSapt: Array.isArray(s.zileSapt?.procente) && s.zileSapt.procente.length === 7
+        ? { activ: s.zileSapt.activ !== false, procente: s.zileSapt.procente.map((v: any) => num(v, 0)) }
+        : s.weekend ? { activ: s.weekend.activ !== false, procente: [0, 0, 0, 0, 0, num(s.weekend.procent, 15), num(s.weekend.procent, 15)] } : { ...I.zileSapt, procente: [...I.zileSapt.procente] },
+      departe: reg(s.departe, I.departe),
+      ocupare: reg(s.ocupare, I.ocupare), ultimulMinut: reg(s.ultimulMinut, I.ultimulMinut), gol: reg(s.gol, I.gol), ocupareTinta: num(s.ocupareTinta, I.ocupareTinta), profit: num(s.profit, I.profit) },
+    zileCerere: Array.isArray(x.zileCerere) ? x.zileCerere.filter((z: any) => z && z.id && (z.tip === 'paste' || (/^\d\d-\d\d$/.test(z.de) && /^\d\d-\d\d$/.test(z.pana)))) : [],
     trimis5sd: ['booking', 'airbnb', 'site'].includes(x.trimis5sd) ? x.trimis5sd : 'booking',
   }
+}
+
+// ── Paștele ortodox (algoritmul Meeus pentru calendarul iulian, + 13 zile pentru 1900-2099)
+export function pasteOrtodox(an: number) {
+  const a = an % 4, b = an % 7, c = an % 19, d = (19 * c + 15) % 30, e = (2 * a + 4 * b - d + 34) % 7
+  const luna = Math.floor((d + e + 114) / 31), zi = (d + e + 114) % 31 + 1
+  return plusZile(`${an}-${String(luna).padStart(2, '0')}-${String(zi).padStart(2, '0')}`, 13)
+}
+// intervalul de nopți [de, pana] al unei zile cu cerere în anul `an` (o perioadă peste Revelion trece în anul următor)
+export function intervalCerere(z: ZiCerere, an: number): [string, string] {
+  if (z.tip === 'paste') { const p = pasteOrtodox(an); return [plusZile(p, z.offDe ?? -2), plusZile(p, z.offPana ?? 0)] }
+  const de = `${an}-${z.de}`, pana = (z.pana as string) < (z.de as string) ? `${an + 1}-${z.pana}` : `${an}-${z.pana}`
+  return [de, pana]
+}
+export const ziCerereLa = (zile: ZiCerere[], zi: string) => {
+  const an = +zi.slice(0, 4)
+  return zile.filter(z => z.activ && [an - 1, an].some(y => { const [a, b] = intervalCerere(z, y); return a <= zi && zi <= b }))
+}
+// următoarea apariție (pentru afișare)
+export function urmatoareaCerere(z: ZiCerere, azi: string): [string, string] { const an = +azi.slice(0, 4); for (const y of [an - 1, an, an + 1]) { const r = intervalCerere(z, y); if (r[1] >= azi) return r } return intervalCerere(z, an + 1) }
+// zile cunoscute cu cerere mare în Iași - propuneri, editabile (datele evenimentelor care se schimbă în fiecare an le adaugi tu)
+export const ZILE_IASI: Omit<ZiCerere, 'id'>[] = [
+  { nume: 'Revelion', tip: 'data', de: '12-30', pana: '01-01', procent: 50, minNopti: 2, activ: true },
+  { nume: 'Crăciun', tip: 'data', de: '12-24', pana: '12-26', procent: 20, minNopti: 2, activ: true },
+  { nume: 'Paștele ortodox (vineri – duminică)', tip: 'paste', offDe: -2, offPana: 0, procent: 25, minNopti: 2, activ: true },
+  { nume: 'Hramul Sf. Parascheva / Sărbătorile Iașului', tip: 'data', de: '10-11', pana: '10-14', procent: 40, minNopti: 2, activ: true },
+  { nume: '1 Decembrie', tip: 'data', de: '11-29', pana: '11-30', procent: 15, minNopti: null, activ: true },
+  { nume: '1 Mai', tip: 'data', de: '04-30', pana: '05-01', procent: 15, minNopti: null, activ: true },
+]
+
+// lunile acoperite acum de regula „departe”: [prima zi, ultima zi] (calendaristic, relativ la luna curentă)
+export function fereastraDeparte(azi: string, deLa: number, luni: number): [string, string] {
+  const d = new Date(azi.slice(0, 7) + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + deLa)
+  const de = d.toISOString().slice(0, 10); d.setUTCMonth(d.getUTCMonth() + Math.max(1, luni))
+  return [de, plusZile(d.toISOString().slice(0, 10), -1)]
 }
 
 // ── date
@@ -64,6 +118,7 @@ export const plusZile = (iso: string, n: number) => { const d = new Date(iso + '
 export const zileIntre = (a: string, b: string) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000)
 export const ziSapt = (iso: string) => new Date(iso + 'T12:00:00Z').getUTCDay()   // 0 = duminică
 export const eWeekend = (iso: string) => { const d = ziSapt(iso); return d === 5 || d === 6 }   // nopțile de vineri și sâmbătă
+export const ZILE_SAPT = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă']
 export const zz = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 
 // ── canale: ce pui pe platformă ca să încasezi `net`
@@ -105,11 +160,19 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
   const liber = (z: string) => !ocupat(z) && !blocat(z)
   const min = minimEfectiv(t, sm), baza = Number(t.pret) || 0
   const cacheOcup: Record<string, number> = {}
+  const fDep = fereastraDeparte(azi, sm.departe.deLa, sm.departe.luni)
   const out: ZiPret[] = []
   for (let i = 0; i < o.zile; i++) {
     const zi = plusZile(o.de, i), motive: string[] = []
     let net = baza, minNopti = Math.max(1, Number(t.minNopti) || 1)
-    if (sm.weekend.activ && sm.weekend.procent && eWeekend(zi)) { net *= 1 + sm.weekend.procent / 100; motive.push(`Weekend +${sm.weekend.procent}%`) }
+    if (sm.zileSapt.activ) { const pz = sm.zileSapt.procente[ziSapt(zi)] || 0; if (pz) { net *= 1 + pz / 100; motive.push(`${ZILE_SAPT[ziSapt(zi)]} ${pz > 0 ? '+' : ''}${pz}%`) } }
+    if (sm.departe.activ && zi >= fDep[0] && zi <= fDep[1]) {
+      if (sm.departe.procent) { net *= 1 + sm.departe.procent / 100; motive.push(`Rezervare din timp (${zz(fDep[0])} – ${zz(fDep[1])}) +${sm.departe.procent}%`) }
+      if (sm.departe.minNopti > 0) minNopti = Math.max(minNopti, sm.departe.minNopti)
+    }
+    const zc = ziCerereLa(set.zileCerere || [], zi)
+    if (zc.length) { const top = zc.reduce((a, b) => b.procent > a.procent ? b : a); if (top.procent) { net *= 1 + top.procent / 100; motive.push(`🔥 ${top.nume} +${top.procent}%`) }
+      for (const z of zc) if (Number(z.minNopti) > 0) minNopti = Math.max(minNopti, Number(z.minNopti)) }
     if (sm.ocupare.activ && sm.ocupare.procent) {
       const k = zi.slice(0, 7); const oc = cacheOcup[k] ??= ocupareLuna(rez, zi)
       if (oc >= sm.ocupare.prag) { net *= 1 + sm.ocupare.procent / 100; motive.push(`Luna e ocupată ${oc}% → +${sm.ocupare.procent}%`) }
