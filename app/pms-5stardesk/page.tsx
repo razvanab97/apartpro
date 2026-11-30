@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
+import { CHEIE_TARIFE, parseTarife, type SetariTarife } from '@/lib/tarife'
 import { roomTypes, allocation, rates, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
@@ -22,27 +23,28 @@ const ET: Record<string, [string, string]> = {
 export default function Pms5sdTest() {
   const [stare, setStare] = useState<{ token_configurat: boolean; url_5sd_configurat: boolean } | null>(null)
   const [apts, setApts] = useState<any[]>([]), [rez, setRez] = useState<any[]>([]), [bl, setBl] = useState<any[]>([]), [jur, setJur] = useState<any[]>([])
-  const [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
+  const [tarife, setTarife] = useState<SetariTarife | null>(null), [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
   const azi = aziRo()
 
   async function load() {
-    const [s, a, r, b, j] = await Promise.all([
+    const [s, a, r, b, j, tf] = await Promise.all([
       fetch('/api/pms-5stardesk', { cache: 'no-store' }).then(x => x.json()).catch(() => null),
       supabase.from('apartamente').select('id,nume,status,pret_standard,capacitate_max').order('nume'),
       supabase.from('rezervari').select('id,apartament_id,data_checkin,data_checkout,status_rezervare,camera_semnalata,observatii,nume_client').gte('data_checkout', plusZile(azi, -120)),
       supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_JURNAL).maybeSingle(),
+      supabase.from('setari').select('valoare').eq('cheie', CHEIE_TARIFE).maybeSingle(),
     ])
     setStare(s); setApts(a.data || []); setRez(r.data || []); setBl(blocariDinSetari(b.data) as any)  // blocari proprietari + mentenante active
     try { const v = JSON.parse(j.data?.valoare || '[]'); setJur(Array.isArray(v) ? v : []) } catch { setJur([]) }
-    setIncarcat(true)
+    setTarife(parseTarife(tf.data?.valoare)); setIncarcat(true)
   }
   useEffect(() => { load() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = useMemo(() => apartamenteActive(apts), [apts])
   const rt = useMemo(() => roomTypes(apts), [apts])
   const disp = useMemo(() => allocation(apts, rez, bl, azi, 365), [apts, rez, bl, azi])
-  const pr = useMemo(() => rates(apts, azi, 365), [apts, azi])
+  const pr = useMemo(() => rates(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined), [apts, azi, tarife, rez, bl])
   const copiaza = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopiat(k); setTimeout(() => setCopiat(''), 1600) } catch {} }
   const json = (o: any) => JSON.stringify(o, null, 2)
   async function golesteJurnal() { await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: '[]' }, { onConflict: 'cheie' }); load() }
@@ -111,11 +113,12 @@ export default function Pms5sdTest() {
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div><div style={h2}>3 · Prețuri (set_prices) — previzualizare, NU se trimite</div>
-              <div style={sub}>Deocamdată prețul standard al apartamentului (Apartamente → Preț RON/n), același în fiecare zi. Regulile din „Prețuri” se leagă în etapa următoare.</div></div>
+              <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a>: prețul de listă pentru {tarife ? ({ booking: 'Booking', airbnb: 'Airbnb', site: 'site' } as const)[tarife.trimis5sd] : 'Booking'}, pe zile, cu strategiile smart și comenzile rapide. Apartamentele fără setări folosesc prețul standard (Apartamente → Preț RON/n).</div></div>
             <button style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => copiaza(json(cerere('set_prices', '***', { Rates: pr })), 'pr')}>{copiat === 'pr' ? '✓ Copiat' : 'Copiază JSON'}</button>
           </div>
           <div data-pms-preturi style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {active.map(a => <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: Number(a.pret_standard) > 0 ? C.text : C.dim }}>{scurt(a.nume)}: {Number(a.pret_standard) > 0 ? <b>{a.pret_standard} RON</b> : 'fără preț — nu s-ar trimite'}</span>)}
+            {active.map(a => { const e = pr.find(x => x.RoomTypeId === a.id)?.Entry || [], azi0 = e.find(x => x.Date === azi)?.Rate, vals = e.map(x => +x.Rate)
+              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tarife?.apts[a.id]?.pret ? null : <span style={{ color: C.dim }}> (standard)</span>}</> : 'fără preț — nu s-ar trimite'}</span> })}
           </div>
         </Card>
 

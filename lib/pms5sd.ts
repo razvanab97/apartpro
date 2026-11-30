@@ -6,6 +6,8 @@
 //   „pms5sd_test_rezervari”), comparate cu ce exista deja (adus de sincronizarea actuala); set_disp / set_prices NU se
 //   trimit - doar se calculeaza si se afiseaza (previzualizare).
 
+import { calculeazaZile, pretLista, type SetariTarife } from './tarife'
+
 export const RATE_PLAN = { RatePlanId: 'STD', RatePlanName: 'Standard' }
 export const CHEIE_JURNAL = 'pms5sd_test_rezervari'
 export const MAX_JURNAL = 200
@@ -42,12 +44,19 @@ export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: stri
   return out
 }
 
-// Body.Rates pentru set_prices (deocamdata: pretul standard al apartamentului, RON/noapte; fara pret -> nimic)
-export function rates(apts: Apt[], de: string, zile: number) {
-  return apartamenteActive(apts).filter(a => Number(a.pret_standard) > 0).map(a => ({
-    RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId,
-    Entry: Array.from({ length: zile }, (_, i) => ({ Date: plusZile(de, i), Rate: String(Number(a.pret_standard)) })),
-  }))
+// Body.Rates pentru set_prices, RON/noapte. Cu „Setare prețuri” (lib/tarife, /tarife): prețul de listă al canalului ales
+// pentru 5starDesk (implicit Booking: încasatul dorit + comision + reducere), pe zile, cu strategiile smart. Fără setări
+// pentru un apartament -> prețul standard (ca înainte); fără niciun preț -> nimic.
+export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }) {
+  return apartamenteActive(apts).map(a => {
+    const ta = t?.set.apts[a.id]
+    if (t && ta && Number(ta.pret) > 0) {
+      const z = calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })
+      return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: z.filter(x => x.net > 0).map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[t.set.trimis5sd])) })) }
+    }
+    if (!(Number(a.pret_standard) > 0)) return null
+    return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: Array.from({ length: zile }, (_, i) => ({ Date: plusZile(de, i), Rate: String(Number(a.pret_standard)) })) }
+  }).filter(Boolean) as { RoomTypeId: string; RatePlanId: string; Entry: { Date: string; Rate: string }[] }[]
 }
 
 export const cerere = (method: 'set_disp' | 'set_prices' | 'set_restrictions', token: string, body: any) => ({ Method: method, Token: token, Body: body })

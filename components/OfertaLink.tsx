@@ -61,7 +61,7 @@ export default function OfertaLink({ apts, initial, onClose }: { apts: Apt[]; in
       supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
     ]).then(([{ data: r }, { data: b }]) => {
       if (anulat) return
-      const c = conflicte(f.checkin, f.checkout, (r || []) as any[], blocariDinSetari(b).filter(x => x.apt === f.aptId))
+      const c = conflicte(f.checkin, f.checkout, (r || []) as any[], blocariDinSetari(b, { faraTemporare: true }).filter(x => x.apt === f.aptId))
       const oferte = (lista || []).filter(o => o.apartament_id === f.aptId && stareEfectiva(o) === 'trimisa' && o.checkin < f.checkout && o.checkout > f.checkin).length
       setDisp({ ...c, oferte })
     })

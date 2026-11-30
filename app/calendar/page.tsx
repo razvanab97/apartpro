@@ -16,7 +16,7 @@ import AvertismentNealocate from '@/components/AvertismentNealocate'
 import { ConnectionError } from '@/components/ui'
 import { inLei, laLei, eValuta, MONEDE_REZ } from '@/lib/moneda'
 import { CULORI_REZ, culoareRez, ePrivata, type CuloareRez } from '@/lib/culoareRezervare'
-import { CHEIE_MENTENANTA, parseMentenanta, active as mentActive, inMentenanta, type Mentenanta } from '@/lib/mentenanta'
+import { CHEIE_MENTENANTA, parseMentenanta, active as mentActive, inMentenanta, eTemporara, ramas, DURATE_TEMPORARE, type Mentenanta } from '@/lib/mentenanta'
 
 type Rez = {
   id: string; nume_client: string; telefon_client?: string
@@ -81,7 +81,11 @@ export default function CalendarPage() {
   const [blocari, setBlocari]   = useState<Blocare[]>([])
   // mentenanta (blocare din calendar pana la „Mentenanță rezolvată”, cu informatii)
   const [mentenante, setMentenante] = useState<Mentenanta[]>([])
-  const [mentForm, setMentForm] = useState<{aptId:string;de_la:string;pana_la:string;nota:string}|null>(null)
+  const [mentForm, setMentForm] = useState<{aptId:string;de_la:string;pana_la:string;nota:string;tip:'mentenanta'|'temporar';ore:number;client:string;telefon:string}|null>(null)
+  // blocare temporara: ceasul calendarului (expirarea se vede singura) + blocarea din care se face rezervarea
+  const [acum, setAcum] = useState(()=>Date.now())
+  useEffect(()=>{ const t=setInterval(()=>setAcum(Date.now()),30000); return ()=>clearInterval(t) },[])
+  const [holdConvertit, setHoldConvertit] = useState<string|null>(null)
   const [mentSel, setMentSel] = useState<{id:string;x:number;y:number}|null>(null)
   const [mentNota, setMentNota] = useState('')
   const [mentStergere, setMentStergere] = useState(false)
@@ -270,6 +274,7 @@ export default function CalendarPage() {
   }
 
   function openNewRez(aptId:string, from:number, to:number){
+    setHoldConvertit(null)
     const ci = isoDate(year,month,from)
     const co = isoDate(year,month,to+1)
     setNewRez({ aptId, nume:'', telefon:'', pret:'', moneda:'RON', checkin:ci, checkout:co, cnp:'', notite:'', persoane:'' })
@@ -310,6 +315,7 @@ export default function CalendarPage() {
     } else if(saved){
       setSaveOk(true)
       setLastNrRez(nrRez)
+      if(holdConvertit){ const hid=holdConvertit; setHoldConvertit(null); await scrieMentenante(l=>l.map(x=>x.id===hid?{...x,rezolvata_la:new Date().toISOString()}:x)) }
       setLastSaved(saved)
       await load()
       setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null) }, 4000)
@@ -338,22 +344,33 @@ export default function CalendarPage() {
     if(error){ setMentEroare(error.message); return false }
     setMentenante(noua); return true
   }
-  function deschideMentenanta(){
+  function deschideMentenanta(tip:'mentenanta'|'temporar'='mentenanta'){
     if(!newRez.aptId||!newRez.checkin||!newRez.checkout) return
     // checkout -> ultima noapte blocata (noptile sunt inclusiv)
     const ultima=isoDate(+newRez.checkout.slice(0,4),+newRez.checkout.slice(5,7)-1,+newRez.checkout.slice(8,10)-1)
-    setMentForm({ aptId:newRez.aptId, de_la:newRez.checkin, pana_la:ultima, nota:'' }); setMentEroare(null); setPanel('mentenanta')
+    setMentForm({ aptId:newRez.aptId, de_la:newRez.checkin, pana_la:ultima, nota:'', tip, ore:24, client:tip==='temporar'?newRez.nume:'', telefon:tip==='temporar'?newRez.telefon:'' }); setMentEroare(null); setPanel('mentenanta')
   }
   async function salveazaMentenanta(){
     if(!mentForm||!mentForm.aptId||!mentForm.de_la||!mentForm.pana_la) return
     if(mentForm.pana_la<mentForm.de_la){ setMentEroare('Ultima noapte nu poate fi înainte de prima.'); return }
-    const m:Mentenanta={ id:`m_${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`, apt:mentForm.aptId, de_la:mentForm.de_la, pana_la:mentForm.pana_la, nota:mentForm.nota.trim(), creat_la:new Date().toISOString(), rezolvata_la:null }
+    const temp=mentForm.tip==='temporar'
+    if(temp&&!(mentForm.ore>0)){ setMentEroare('Alege pentru cât timp ții zilele.'); return }
+    const m:Mentenanta={ id:`m_${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`, apt:mentForm.aptId, de_la:mentForm.de_la, pana_la:mentForm.pana_la, nota:mentForm.nota.trim(), creat_la:new Date().toISOString(), rezolvata_la:null,
+      ...(temp?{ tip:'temporar' as const, expira_la:new Date(Date.now()+mentForm.ore*3600000).toISOString(), client:mentForm.client.trim(), telefon:mentForm.telefon.trim() }:{}) }
     if(await scrieMentenante(l=>[...l,m])){ setMentForm(null); clearSel() }
   }
   async function rezolvaMentenanta(id:string){ if(await scrieMentenante(l=>l.map(x=>x.id===id?{...x,rezolvata_la:new Date().toISOString()}:x))) setMentSel(null) }
   async function salveazaNotaMentenanta(id:string){ await scrieMentenante(l=>l.map(x=>x.id===id?{...x,nota:mentNota.trim()}:x)) }
   async function stergeMentenanta(id:string){ if(await scrieMentenante(l=>l.filter(x=>x.id!==id))) setMentSel(null) }
-  const mentActiveLista = mentActive(mentenante)
+  // blocare temporara: prelungire (de la momentul expirarii, sau de acum daca a expirat) si eliberare imediata
+  async function prelungesteHold(id:string, ore:number){ await scrieMentenante(l=>l.map(x=>x.id===id?{...x,expira_la:new Date(Math.max(Date.now(),Date.parse(x.expira_la||'')||0)+ore*3600000).toISOString()}:x)); setAcum(Date.now()) }
+  async function elibereazaHold(id:string){ if(await scrieMentenante(l=>l.map(x=>x.id===id?{...x,rezolvata_la:new Date().toISOString()}:x))) setMentSel(null) }
+  function holdInRezervare(m:Mentenanta){
+    const co=isoDate(+m.pana_la.slice(0,4),+m.pana_la.slice(5,7)-1,+m.pana_la.slice(8,10)+1)
+    setNewRez({ aptId:m.apt, nume:m.client||'', telefon:m.telefon||'', pret:'', moneda:'RON', checkin:m.de_la, checkout:co, cnp:'', notite:m.nota||'', persoane:'' })
+    setHoldConvertit(m.id); setMentSel(null); setSaveError(null); setPanel('new')
+  }
+  const mentActiveLista = mentActive(mentenante, acum)
   const rezSuprapuse = (aptId:string, de:string, pana:string) => rezAll.filter(r=>r.apartament?.id===aptId && r.data_checkin<=pana && r.data_checkout>de)
 
   async function cancelRez(r:any){
@@ -782,11 +799,13 @@ export default function CalendarPage() {
                           let span=0; while(inM(d+span)) span++
                           const inceput = true, sfarsit = true
                           return (
-                            <div data-mentenanta={m.id} title={`🔧 Mentenanță: ${m.de_la} → ${m.pana_la}${m.nota?` · ${m.nota}`:''}`}
+                            <div data-mentenanta={m.id} data-temporar={eTemporara(m)?'1':undefined} title={eTemporara(m)?`⏳ Ținut temporar${m.client?` pentru ${m.client}`:''} · expiră în ${ramas(m.expira_la||'',acum)}${m.nota?` · ${m.nota}`:''}`:`🔧 Mentenanță: ${m.de_la} → ${m.pana_la}${m.nota?` · ${m.nota}`:''}`}
                               onMouseDown={e=>e.stopPropagation()}
                               onClick={e=>{ e.stopPropagation(); setTooltip(null); setMentNota(m.nota||''); setMentStergere(false); setMentEroare(null); setMentSel(v=>v?.id===m.id?null:{id:m.id,x:e.clientX,y:e.clientY}) }}
-                              style={{ position:'absolute', top:8, bottom:8, left:4, width:span*COL_W-8, borderRadius:8, background:'repeating-linear-gradient(135deg,rgba(148,163,184,0.34) 0 6px,rgba(239,68,68,0.16) 6px 12px)', border:'1px solid rgba(248,113,113,0.65)', display:'flex', alignItems:'center', paddingLeft:6, overflow:'hidden', zIndex:3, cursor:'pointer' }}>
-                              {inceput && sfarsit && <span style={{ fontSize:11, fontWeight:700, color:'#FECACA', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>🔧 Mentenanță{m.nota?` · ${m.nota}`:''}</span>}
+                              style={{ position:'absolute', top:8, bottom:8, left:4, width:span*COL_W-8, borderRadius:8, background:eTemporara(m)?'repeating-linear-gradient(135deg,rgba(245,158,11,0.32) 0 6px,rgba(245,158,11,0.12) 6px 12px)':'repeating-linear-gradient(135deg,rgba(148,163,184,0.34) 0 6px,rgba(239,68,68,0.16) 6px 12px)', border:eTemporara(m)?'1px dashed rgba(251,191,36,0.85)':'1px solid rgba(248,113,113,0.65)', display:'flex', alignItems:'center', paddingLeft:6, overflow:'hidden', zIndex:3, cursor:'pointer', touchAction:'manipulation' }}>
+                              {inceput && sfarsit && (eTemporara(m)
+                                ? <span style={{ fontSize:11, fontWeight:700, color:'#FDE68A', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>⏳ {ramas(m.expira_la||'',acum)}{m.client?` · ${m.client}`:''}</span>
+                                : <span style={{ fontSize:11, fontWeight:700, color:'#FECACA', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>🔧 Mentenanță{m.nota?` · ${m.nota}`:''}</span>)}
                             </div>
                           )
                         })()}
@@ -925,11 +944,13 @@ export default function CalendarPage() {
               const nopti=mentForm.pana_la>=mentForm.de_la ? nightsBetween(mentForm.de_la,mentForm.pana_la)+1 : 0
               const supr=rezSuprapuse(mentForm.aptId, mentForm.de_la, mentForm.pana_la)
               const lbl={ fontSize:11,color:'rgba(159,215,255,0.55)',marginBottom:4,display:'block' } as const
+              const temp=mentForm.tip==='temporar'
+              const expira=new Date(Date.now()+mentForm.ore*3600000)
               return (
-              <div data-panou-mentenanta style={{ padding:'20px 22px', width:440, maxWidth:'100%', maxHeight:'92vh', overflowY:'auto', display:'flex', flexDirection:'column', gap:12, background:'#0D1A2B', border:'1px solid rgba(248,113,113,0.35)', borderRadius:16, boxShadow:'0 30px 80px rgba(0,0,0,0.6)' }}>
+              <div data-panou-mentenanta data-tip={mentForm.tip} style={{ padding:'20px 22px', width:440, maxWidth:'100%', maxHeight:'92vh', overflowY:'auto', display:'flex', flexDirection:'column', gap:12, background:'#0D1A2B', border:`1px solid ${temp?'rgba(251,191,36,0.4)':'rgba(248,113,113,0.35)'}`, borderRadius:16, boxShadow:'0 30px 80px rgba(0,0,0,0.6)' }}>
                 <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:10 }}>
                   <div>
-                    <div style={{ fontSize:15,fontWeight:700,color:'#FCA5A5' }}>🔧 Blocare pentru mentenanță</div>
+                    <div style={{ fontSize:15,fontWeight:700,color:temp?'#FCD34D':'#FCA5A5' }}>{temp?'⏳ Ține zilele temporar':'🔧 Blocare pentru mentenanță'}</div>
                     <div style={{ fontSize:12,color:'rgba(214,228,244,0.7)',marginTop:3 }}>{aptM?.nota?`${aptM.nota} · `:''}{aptM?.nume||'—'}</div>
                   </div>
                   <button onClick={()=>{ setPanel(null); setMentForm(null); clearSel() }} style={{ background:'none',border:'none',cursor:'pointer',color:'rgba(159,215,255,0.4)',display:'flex' }}><X size={15}/></button>
@@ -938,15 +959,27 @@ export default function CalendarPage() {
                   <label><span style={lbl}>Prima noapte</span><input data-ment-de type="date" value={mentForm.de_la} onChange={e=>setMentForm(f=>f&&{...f,de_la:e.target.value})} style={{ width:'100%',colorScheme:'dark' }}/></label>
                   <label><span style={lbl}>Ultima noapte</span><input data-ment-pana type="date" value={mentForm.pana_la} min={mentForm.de_la} onChange={e=>setMentForm(f=>f&&{...f,pana_la:e.target.value})} style={{ width:'100%',colorScheme:'dark' }}/></label>
                 </div>
-                <div style={{ fontSize:12,color:'rgba(214,228,244,0.6)' }}>{nopti>0?`${nopti} ${nopti===1?'noapte blocată':'nopți blocate'} · liber din nou din ${isoDate(+mentForm.pana_la.slice(0,4),+mentForm.pana_la.slice(5,7)-1,+mentForm.pana_la.slice(8,10)+1).split('-').reverse().join('.')} (sau mai devreme, la „Mentenanță rezolvată”)`:'—'}</div>
-                <label><span style={lbl}>Informații (ce e de reparat, cine vine, piese, cost…)</span>
-                  <textarea data-ment-nota value={mentForm.nota} onChange={e=>setMentForm(f=>f&&{...f,nota:e.target.value})} rows={4} placeholder="ex. Țeavă spartă la baie - vine instalatorul joi la 10" style={{ width:'100%',resize:'vertical',fontSize:13 }}/></label>
+                {temp ? <>
+                  <div>
+                    <span style={lbl}>Cât timp le ții? Apoi se eliberează singure</span>
+                    <div style={{ display:'flex',gap:6,flexWrap:'wrap' as const }}>
+                      {DURATE_TEMPORARE.map(o=><button key={o} type="button" data-hold-ore={o} onClick={()=>setMentForm(f=>f&&{...f,ore:o})} style={{ padding:'7px 11px',borderRadius:8,fontSize:12.5,fontWeight:700,cursor:'pointer',border:`1px solid ${mentForm.ore===o?'rgba(251,191,36,0.8)':'rgba(159,215,255,0.2)'}`,background:mentForm.ore===o?'rgba(245,158,11,0.2)':'transparent',color:mentForm.ore===o?'#FDE68A':'rgba(214,228,244,0.75)' }}>{o<24?`${o} ${o===1?'oră':'ore'}`:`${o/24} ${o===24?'zi':'zile'}`}</button>)}
+                    </div>
+                    <div style={{ fontSize:12,color:'rgba(214,228,244,0.6)',marginTop:6 }}>{nopti>0?`${nopti} ${nopti===1?'noapte ținută':'nopți ținute'} până ${expira.toLocaleDateString('ro-RO',{weekday:'short',day:'numeric',month:'short'})} la ${expira.toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'})} — apoi locația e din nou disponibilă.`:'—'}</div>
+                  </div>
+                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+                    <label><span style={lbl}>Pentru cine (opțional)</span><input data-hold-client value={mentForm.client} onChange={e=>setMentForm(f=>f&&{...f,client:e.target.value})} placeholder="ex. Ion Popescu" style={{ width:'100%' }}/></label>
+                    <label><span style={lbl}>Telefon (opțional)</span><input data-hold-telefon value={mentForm.telefon} onChange={e=>setMentForm(f=>f&&{...f,telefon:e.target.value})} placeholder="+40…" style={{ width:'100%' }}/></label>
+                  </div>
+                </> : <div style={{ fontSize:12,color:'rgba(214,228,244,0.6)' }}>{nopti>0?`${nopti} ${nopti===1?'noapte blocată':'nopți blocate'} · liber din nou din ${isoDate(+mentForm.pana_la.slice(0,4),+mentForm.pana_la.slice(5,7)-1,+mentForm.pana_la.slice(8,10)+1).split('-').reverse().join('.')} (sau mai devreme, la „Mentenanță rezolvată”)`:'—'}</div>}
+                <label><span style={lbl}>{temp?'Notă (opțional — ex. așteaptă confirmarea soției, revine diseară)':'Informații (ce e de reparat, cine vine, piese, cost…)'}</span>
+                  <textarea data-ment-nota value={mentForm.nota} onChange={e=>setMentForm(f=>f&&{...f,nota:e.target.value})} rows={temp?2:4} placeholder={temp?'ex. revine până diseară cu confirmarea':'ex. Țeavă spartă la baie - vine instalatorul joi la 10'} style={{ width:'100%',resize:'vertical',fontSize:13 }}/></label>
                 {supr.length>0 && <div data-ment-suprapus style={{ fontSize:12,color:'#FCD34D',padding:'8px 10px',borderRadius:8,background:'rgba(245,158,11,0.08)',border:'1px solid rgba(245,158,11,0.3)' }}>⚠ În aceste zile există {supr.length===1?'o rezervare':`${supr.length} rezervări`}: {supr.map(r=>`${r.nume_client} (${r.data_checkin.slice(8,10)}.${r.data_checkin.slice(5,7)}–${r.data_checkout.slice(8,10)}.${r.data_checkout.slice(5,7)})`).join(', ')}. Blocarea nu le anulează.</div>}
-                <div style={{ fontSize:11.5,color:'rgba(159,215,255,0.5)',lineHeight:1.45 }}>Pe Booking / Airbnb blocarea pleacă automat prin 5starDesk când PMS Connect trece din test în activ. Până atunci, blochează zilele și în 5starDesk.</div>
+                <div style={{ fontSize:11.5,color:'rgba(159,215,255,0.5)',lineHeight:1.45 }}>{temp?'Zilele apar ocupate în calendar și pentru alte oferte; ofertele prin link pentru client merg în continuare. ':''}Pe Booking / Airbnb blocarea pleacă automat prin 5starDesk când PMS Connect trece din test în activ{temp?' (și se deblochează singură la expirare)':''}. Până atunci, blochează zilele și în 5starDesk.</div>
                 {mentEroare && <div style={{ fontSize:12,color:'#F87171' }}>{mentEroare}</div>}
                 <div style={{ display:'flex',gap:8 }}>
                   <button type="button" onClick={()=>{ setPanel('new'); setMentForm(null) }} style={{ flex:1,padding:'10px',borderRadius:8,border:'1px solid rgba(159,215,255,0.2)',background:'transparent',color:'rgba(214,228,244,0.75)',fontSize:13,cursor:'pointer' }}>← Rezervare</button>
-                  <button type="button" data-ment-salveaza disabled={mentSalvez||nopti<=0} onClick={salveazaMentenanta} style={{ flex:2,padding:'10px',borderRadius:8,border:'none',background:'linear-gradient(135deg,#DC2626,#B91C1C)',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',opacity:mentSalvez||nopti<=0?0.6:1 }}>{mentSalvez?'Se salvează…':'🔧 Blochează pentru mentenanță'}</button>
+                  <button type="button" data-ment-salveaza disabled={mentSalvez||nopti<=0} onClick={salveazaMentenanta} style={{ flex:2,padding:'10px',borderRadius:8,border:'none',background:temp?'linear-gradient(135deg,#D97706,#B45309)':'linear-gradient(135deg,#DC2626,#B91C1C)',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',opacity:mentSalvez||nopti<=0?0.6:1 }}>{mentSalvez?'Se salvează…':temp?`⏳ Ține ${mentForm.ore<24?`${mentForm.ore} ${mentForm.ore===1?'oră':'ore'}`:`${mentForm.ore/24} ${mentForm.ore===24?'zi':'zile'}`}`:'🔧 Blochează pentru mentenanță'}</button>
                 </div>
               </div>
             )})()}
@@ -962,10 +995,20 @@ export default function CalendarPage() {
                 </div>
 
                 {/* aceleasi zile selectate -> blocare pentru mentenanta in loc de rezervare */}
-                <button type="button" data-spre-mentenanta onClick={deschideMentenanta}
+                <button type="button" data-spre-mentenanta onClick={()=>deschideMentenanta('mentenanta')}
                   style={{ marginBottom:12,width:'100%',padding:'9px',borderRadius:8,border:'1px solid rgba(248,113,113,0.4)',background:'rgba(239,68,68,0.08)',color:'#FCA5A5',fontSize:12.5,fontWeight:700,cursor:'pointer' }}>
                   🔧 Blochează aceste zile pentru mentenanță
                 </button>
+                {/* zilele tinute pentru o posibila rezervare, cu timp limitat - se elibereaza singure la expirare */}
+                {!holdConvertit && <button type="button" data-spre-temporar onClick={()=>deschideMentenanta('temporar')}
+                  style={{ marginTop:-4,marginBottom:12,width:'100%',padding:'9px',borderRadius:8,border:'1px solid rgba(251,191,36,0.45)',background:'rgba(245,158,11,0.08)',color:'#FCD34D',fontSize:12.5,fontWeight:700,cursor:'pointer' }}>
+                  ⏳ Ține zilele temporar (posibilă rezervare)
+                </button>}
+                {(()=>{ if(!newRez.aptId||!newRez.checkin||!newRez.checkout) return null
+                  const ultima=isoDate(+newRez.checkout.slice(0,4),+newRez.checkout.slice(5,7)-1,+newRez.checkout.slice(8,10)-1)
+                  const h=mentActiveLista.filter(m=>m.apt===newRez.aptId&&m.id!==holdConvertit&&m.de_la<=ultima&&m.pana_la>=newRez.checkin)
+                  return h.length?<div data-avert-blocare style={{ marginBottom:12,fontSize:12,color:'#FCD34D',padding:'8px 10px',borderRadius:8,background:'rgba(245,158,11,0.08)',border:'1px solid rgba(245,158,11,0.3)' }}>⚠ {h.map(m=>eTemporara(m)?`Zile ținute temporar${m.client?` pentru ${m.client}`:''} (expiră în ${ramas(m.expira_la||'',acum)})`:`Mentenanță ${m.de_la.slice(8,10)}.${m.de_la.slice(5,7)}–${m.pana_la.slice(8,10)}.${m.pana_la.slice(5,7)}`).join('; ')} în aceste zile.</div>:null })()}
+                {holdConvertit && <div data-din-temporar style={{ marginBottom:12,fontSize:12,color:'#FDE68A',padding:'8px 10px',borderRadius:8,background:'rgba(245,158,11,0.08)',border:'1px solid rgba(245,158,11,0.3)' }}>⏳ Din zilele ținute temporar — la salvare blocarea se eliberează și rămâne rezervarea.</div>}
 
                 {/* Import din screenshot (Airbnb/Booking) */}
                 <div style={{ marginBottom:14,padding:'10px',borderRadius:9,border:'1px dashed rgba(167,139,250,0.35)',background:'rgba(167,139,250,0.05)' }}>
@@ -1183,6 +1226,32 @@ Echipa AB Homes Iași`)}
         const aptM=apts.find(a=>a.id===m.apt)
         const nopti=nightsBetween(m.de_la,m.pana_la)+1
         const zi=(z:string)=>z.split('-').reverse().join('.')
+        if(eTemporara(m)){
+          const exp=m.expira_la?new Date(m.expira_la):null, expirat=!exp||exp.getTime()<=acum
+          const bt=(c:string,bg:string)=>({ flex:1,padding:'8px',borderRadius:8,border:`1px solid ${c}`,background:bg,color:'#fff',fontSize:12.5,fontWeight:700,cursor:'pointer' }) as React.CSSProperties
+          return (
+          <div data-hold-detalii data-rez="1" onClick={e=>e.stopPropagation()} style={{ position:'fixed', left:Math.max(8,Math.min(mentSel.x+14,window.innerWidth-308)), top:Math.max(12,Math.min(mentSel.y-10,window.innerHeight-400)), zIndex:100, width:300, maxWidth:'calc(100vw - 16px)', background:'rgba(8,18,36,0.98)', border:'1px solid rgba(251,191,36,0.4)', borderTop:'3px solid #D97706', borderRadius:12, padding:'16px 18px', boxShadow:'0 16px 48px rgba(0,0,0,0.6)', display:'flex', flexDirection:'column', gap:10 }}>
+            <div style={{ display:'flex',alignItems:'flex-start',gap:8 }}>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:15,fontWeight:700,color:'#FCD34D' }}>⏳ Ținut temporar</div>
+                <div style={{ fontSize:12,color:'rgba(214,228,244,0.7)',marginTop:2 }}>{aptM?.nota?`${aptM.nota} · `:''}{aptM?.nume||'—'}</div>
+              </div>
+              <button onClick={()=>setMentSel(null)} style={{ background:'none',border:'none',cursor:'pointer',color:'rgba(159,215,255,0.4)',display:'flex' }}><X size={15}/></button>
+            </div>
+            <div style={{ fontSize:12.5,color:'#fff' }}>{zi(m.de_la)} → {zi(m.pana_la)} <span style={{ color:'rgba(159,215,255,0.55)' }}>· {nopti} {nopti===1?'noapte':'nopți'}</span></div>
+            {(m.client||m.telefon)&&<div style={{ fontSize:12.5,color:'rgba(214,228,244,0.85)' }}>👤 {m.client||'—'}{m.telefon?<> · <a href={`tel:${m.telefon}`} style={{ color:'#7BC8FF',textDecoration:'none',fontFamily:'monospace' }}>{m.telefon}</a></>:null}</div>}
+            {m.nota&&<div style={{ fontSize:12,color:'rgba(214,228,244,0.65)' }}>{m.nota}</div>}
+            <div data-hold-expira style={{ fontSize:13,fontWeight:700,color:expirat?'#F87171':'#FDE68A' }}>{expirat?'A expirat — locația e din nou liberă':`Expiră în ${ramas(m.expira_la||'',acum)} (${exp!.toLocaleString('ro-RO',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})})`}</div>
+            <button type="button" data-hold-rezervare onClick={()=>holdInRezervare(m)} style={{ padding:'9px',borderRadius:8,border:'none',background:'linear-gradient(135deg,#16A34A,#15803D)',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer' }}>✓ Fă rezervarea</button>
+            <div style={{ display:'flex',gap:6 }}>
+              <button type="button" data-hold-prelungeste="2" disabled={mentSalvez} onClick={()=>prelungesteHold(m.id,2)} style={bt('rgba(251,191,36,0.45)','rgba(245,158,11,0.12)')}>+2 ore</button>
+              <button type="button" data-hold-prelungeste="24" disabled={mentSalvez} onClick={()=>prelungesteHold(m.id,24)} style={bt('rgba(251,191,36,0.45)','rgba(245,158,11,0.12)')}>+1 zi</button>
+            </div>
+            <button type="button" data-hold-elibereaza disabled={mentSalvez} onClick={()=>elibereazaHold(m.id)} style={{ padding:'7px',borderRadius:8,border:'1px solid rgba(248,113,113,0.45)',background:'rgba(239,68,68,0.1)',color:'#FCA5A5',fontSize:12.5,fontWeight:700,cursor:'pointer' }}>Eliberează acum</button>
+            {mentEroare && <div style={{ fontSize:12,color:'#F87171' }}>{mentEroare}</div>}
+          </div>
+          )
+        }
         return (
           <div data-mentenanta-detalii data-rez="1" onClick={e=>e.stopPropagation()} style={{ position:'fixed', left:Math.max(8,Math.min(mentSel.x+14,window.innerWidth-308)), top:Math.max(12,Math.min(mentSel.y-10,window.innerHeight-440)), zIndex:100, width:300, maxWidth:'calc(100vw - 16px)', background:'rgba(8,18,36,0.98)', border:'1px solid rgba(248,113,113,0.35)', borderTop:'3px solid #DC2626', borderRadius:12, padding:'16px 18px', boxShadow:'0 16px 48px rgba(0,0,0,0.6)', display:'flex', flexDirection:'column', gap:10 }}>
             <div style={{ display:'flex',alignItems:'flex-start',gap:8 }}>

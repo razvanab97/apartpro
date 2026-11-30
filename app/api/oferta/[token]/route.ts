@@ -71,7 +71,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     supabase.from('rezervari').select('data_checkin,data_checkout,status_rezervare,camera_semnalata').eq('apartament_id', o.apartament_id).lt('data_checkin', o.checkout).gt('data_checkout', o.checkin),
     supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
   ])
-  const c = conflicte(o.checkin, o.checkout, (rez || []) as any[], blocariDinSetari(bl).filter(x => x.apt === o.apartament_id))
+  const c = conflicte(o.checkin, o.checkout, (rez || []) as any[], blocariDinSetari(bl, { faraTemporare: true }).filter(x => x.apt === o.apartament_id))
   if (!c.liber) {
     await anunta(req, '⚠ Ofertă prin link — perioada nu mai e liberă', `${d.nume} a încercat să confirme ${scurt(apt.nume)} ${ziRO(o.checkin)} – ${ziRO(o.checkout)}, dar perioada e ocupată. Sună-l: ${d.telefon}`, '/calendar')
     return NextResponse.json({ ok: false, error: t('Ne pare rău, între timp perioada a fost rezervată. V-am anunțat echipa și vă vom contacta imediat.', 'Sorry, the period has just been booked. Our team has been notified and will contact you shortly.') }, { status: 409 })

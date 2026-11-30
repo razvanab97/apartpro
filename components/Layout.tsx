@@ -17,7 +17,7 @@ import {
   LayoutDashboard, Building2, Users, CalendarCheck, Inbox,
   Receipt, FileText, Settings, CheckSquare, TrendingUp,
   Upload, RefreshCw, CalendarDays, Menu, X, ChevronRight
-, Zap, Megaphone, MapPin, MessageSquareHeart } from 'lucide-react'
+, Zap, Megaphone, MapPin, MessageSquareHeart, Tag } from 'lucide-react'
 
 const navItems = [
   { href: '/',            icon: LayoutDashboard, label: 'Dashboard',      group: 'P', bottom: true },
@@ -35,6 +35,7 @@ const navItems = [
   { href: '/sync',        icon: RefreshCw,       label: 'Sync 5starDesk', group: 'P', bottom: false },
   { href: '/cheltuieli',  icon: Receipt,         label: 'Cheltuieli',     group: 'F', bottom: false },
   { href: '/facturi',      icon: Receipt,         label: 'Facturi',        group: 'F', bottom: false },
+  { href: '/tarife',      icon: Tag,            label: 'Setare prețuri', group: 'F', bottom: false },
   { href: '/preturi',     icon: TrendingUp,     label: 'Prețuri live',   group: 'F', bottom: false },
   { href: '/statistici',  icon: TrendingUp,     label: 'Statistici',     group: 'F', bottom: false },
   { href: '/rapoarte',    icon: FileText,        label: 'Rapoarte',       group: 'F', bottom: false },
