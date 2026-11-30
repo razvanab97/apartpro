@@ -11,8 +11,8 @@ export const T = {
     sejur: 'Sejurul dumneavoastră la AB HOMES este confirmat.', apt: 'APARTAMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
     dela: 'de la ', panala: 'până la ', oaspeti: (n: number) => n === 1 ? '1 oaspete' : `${n} oaspeți`, nopti: (n: number) => n === 1 ? '1 noapte' : `${n} nopți`,
     total: 'TOTAL SEJUR', avans: 'AVANS PLĂTIT', achitat: 'ACHITAT', rest: 'REST DE PLATĂ', integral: 'ACHITAT INTEGRAL',
-    avansDe: 'AVANS DE PLĂTIT', panaScurt: 'PÂNĂ LA', avansDeText: 'Avans de plătit', panaText: 'până la',
-    wa: 'Detalii pentru acces: le veți primi pe WhatsApp în ziua sosirii.', nr: 'NR. REZERVARE', motto: 'Sejurul dumneavoastră, pregătit cu grijă.',
+    avansDe: 'AVANS DE PLĂTIT', panaScurt: 'PÂNĂ LA', panaLung: 'PÂNĂ LA DATA DE', avansDeText: 'Avans de plătit', panaText: 'până la',
+    wa: 'Detalii pentru acces: le veți primi pe WhatsApp în ziua sosirii.', wa2: 'Check-in independent: cheia vă așteaptă la locație, într-un locker.', nr: 'NR. REZERVARE', motto: 'Sejurul dumneavoastră, pregătit cu grijă.',
     luni: ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'],
     zile: ['duminică', 'luni', 'marți', 'miercuri', 'joi', 'vineri', 'sâmbătă'],
   },
@@ -21,8 +21,8 @@ export const T = {
     sejur: 'Your stay at AB HOMES is confirmed.', apt: 'APARTMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
     dela: 'from ', panala: 'until ', oaspeti: (n: number) => n === 1 ? '1 guest' : `${n} guests`, nopti: (n: number) => n === 1 ? '1 night' : `${n} nights`,
     total: 'TOTAL STAY', avans: 'DEPOSIT PAID', achitat: 'PAID', rest: 'BALANCE DUE', integral: 'PAID IN FULL',
-    avansDe: 'DEPOSIT DUE', panaScurt: 'BY', avansDeText: 'Deposit due', panaText: 'by',
-    wa: 'Access details: you will receive them on WhatsApp on the day of arrival.', nr: 'BOOKING NO.', motto: 'Your stay, thoughtfully curated.',
+    avansDe: 'DEPOSIT DUE', panaScurt: 'BY', panaLung: 'PAYMENT DUE BY', avansDeText: 'Deposit due', panaText: 'by',
+    wa: 'Access details: you will receive them on WhatsApp on the day of arrival.', wa2: 'Self check-in: the key will be waiting for you on site, in a locker.', nr: 'BOOKING NO.', motto: 'Your stay, thoughtfully curated.',
     luni: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     zile: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   },
@@ -86,6 +86,7 @@ export type DateConfirmare = {
   totalBaza?: string | null
 }
 export const ziLunaScurt = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : ''
+export const ziLunaAn = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : ''
 
 // ─────────────────────────────────────────── desenul (dupa referinta 1098×1432) ───────────────────────────────────────────
 export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLImageElement | null) {
@@ -270,7 +271,10 @@ export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLIm
   if (d.totalBaza) { ctx.fillStyle = '#9EA3B8'; ctx.font = LX(400, 13); ctx.fillText(d.totalBaza, 603, 1007) }
   const randuri: { l: string; v: string; c: string; cl: string }[] = []
   if (achitat > 0) randuri.push({ l: integral ? L.achitat : L.avans, v: fmtBani(achitat, d.moneda), c: '#D7D9E3', cl: '#C7CAD6' })
-  if (deP > 0) randuri.push({ l: L.avansDe + (d.avansTermen ? ` · ${L.panaScurt} ${ziLunaScurt(d.avansTermen)}` : ''), v: fmtBani(deP, d.moneda), c: '#F3A6E0', cl: '#F0C4E6' })
+  // termenul avansului (Update 313, cerut direct: „să scrie pe poză avans de plată până la data de, cea setată”): pe rând separat,
+  // lizibil, cand e loc (fara avans deja platit); altfel lipit de eticheta avansului
+  if (deP > 0 && d.avansTermen && !randuri.length) randuri.push({ l: L.avansDe, v: fmtBani(deP, d.moneda), c: '#F3A6E0', cl: '#F0C4E6' }, { l: L.panaLung, v: ziLunaAn(d.avansTermen), c: '#F3A6E0', cl: '#F0C4E6' })
+  else if (deP > 0) randuri.push({ l: L.avansDe + (d.avansTermen ? ` ${L.panaScurt} ${ziLunaAn(d.avansTermen)}` : ''), v: fmtBani(deP, d.moneda), c: '#F3A6E0', cl: '#F0C4E6' })
   if (randuri.length) { ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(603, 1013, 392, 1) }
   const yR = randuri.length === 2 ? [1037, 1064] : [1042]
   randuri.forEach((r, i) => {
@@ -303,7 +307,8 @@ export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLIm
   ctx.beginPath(); ctx.arc(132, 1193, 19, Math.PI * 0.75, Math.PI * 2.62); ctx.lineTo(114, 1213); ctx.closePath(); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(125, 1184); ctx.quadraticCurveTo(124, 1200, 140, 1203); ctx.stroke()
   ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(124, 1183); ctx.lineTo(127, 1186); ctx.moveTo(138, 1202); ctx.lineTo(142, 1204); ctx.stroke(); ctx.restore()
-  ctx.fillStyle = '#E3E5EE'; ctx.font = LX(300, 20); ctx.fillText(ellipsis(ctx, L.wa, 760), 192, 1200)
+  ctx.fillStyle = '#E3E5EE'; ctx.font = LX(300, 18); ctx.fillText(ellipsis(ctx, L.wa, 760), 192, 1188)
+  ctx.fillStyle = '#F5F5FA'; ctx.font = LX(400, 18); ctx.fillText(ellipsis(ctx, L.wa2, 760), 192, 1214)
   ctx.save(); ctx.strokeStyle = '#C794F6'; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
   ctx.beginPath(); ctx.moveTo(974, 1193); ctx.lineTo(998, 1193); ctx.moveTo(989, 1184); ctx.lineTo(998, 1193); ctx.lineTo(989, 1202); ctx.stroke(); ctx.restore()
 

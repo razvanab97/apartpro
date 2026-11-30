@@ -11,7 +11,7 @@ import { citesteGhid, incarcaMedia } from '@/lib/ghid'
 // Se deseneaza local pe canvas, la rezolutie dubla (2196×2864) - identic pe orice telefon / browser, fara servicii externe.
 // Observatiile INTERNE ale rezervarii (CNP etc.) nu apar niciodata pe confirmare.
 
-import { SITE, WHATSAPP, T, codRezervare, nr, fmtBani, ziLunaScurt, noptiIntre, numeSalutImplicit, incarcaFonturi, deseneaza, type Limba, type DateConfirmare } from '@/lib/confirmareDesen'
+import { SITE, WHATSAPP, T, codRezervare, nr, fmtBani, ziLunaAn, noptiIntre, numeSalutImplicit, incarcaFonturi, deseneaza, type Limba, type DateConfirmare } from '@/lib/confirmareDesen'
 
 // PDF minim (o pagina, imaginea JPEG pe toata pagina, fara margini) - fara biblioteci
 function pdfDinJpeg(jpeg: Uint8Array, wPx: number, hPx: number): Blob {
@@ -52,7 +52,7 @@ function textConfirmare(d: DateConfirmare) {
     // fara pret -> fara randurile de plata (ca pe poza)
     ...(total > 0 ? [`💳 ${L.total.charAt(0) + L.total.slice(1).toLowerCase()}: ${fmtBani(total, d.moneda)}${d.totalBaza ? ` (${d.totalBaza})` : ''} · ${plata}`] : []),
     ...(total > 0 && deP > 0 ? [`⏳ ${L.avansDeText}: ${fmtBani(deP, d.moneda)}${termenLung ? ` ${L.panaText} ${termenLung}` : ''}`] : []),
-    '', `💬 ${L.wa}`, '', SITE,
+    '', `💬 ${L.wa}`, `🔑 ${L.wa2}`, '', SITE,
   ].join('\n')
 }
 
@@ -102,7 +102,8 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   // avans de plata (cerut direct: „când avem avans de plată, să apară și aici informația”): implicit ce mai lipseste din
   // „Avans de încasat” al rezervarii, cu termenul ei; se poate schimba / goli aici
   const [avansDe, setAvansDe] = useState(() => { const l = Math.round((nr(rezervare.avans_cerut) - nr(rezervare.avans)) * 100) / 100; return rezervare.status_plata !== 'achitat' && l > 0 ? String(l) : '' })
-  const [avansTermen, setAvansTermen] = useState<string>(rezervare.avans_termen || '')
+  // fara termen salvat: implicit azi, scris efectiv in camp (altfel Safari arata data de azi gri, dar pe poza nu aparea nimic)
+  const [avansTermen, setAvansTermen] = useState<string>(rezervare.avans_termen || (() => { const z = new Date(); return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}` })())
   // moneda afisata pe confirmare (cerut direct: „să putem selecta să apară prețul și în euro sau alte monede”):
   // sumele se scriu in moneda rezervarii, se convertesc la cursul BNR al zilei; suma in moneda rezervarii ramane scrisa mic
   const monedaBaza = String(rezervare.moneda || 'RON').toUpperCase()
@@ -256,7 +257,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
             {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => setAvansTermen(e.target.value)} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
           </div>
           <div data-plata-info style={{ fontSize: 11.5, color: !(nr(total) > 0) ? 'rgba(159,215,255,0.6)' : nr(total) > 0 && nr(achitat) >= nr(total) ? '#5EEAD4' : '#E8CCFF' }}>
-            {!(nr(total) > 0) ? 'Fără preț — secțiunea de plată nu apare pe confirmare' : nr(total) > 0 && nr(achitat) >= nr(total) ? '✓ Pe confirmare: „Achitat integral”' : `Rest de plată pe confirmare: ${fmtBani(Math.max(0, Math.round((Math.max(0, d.total - d.achitat) - Math.max(0, Number(d.avansDePlata) || 0)) * 100) / 100), d.moneda)}${nr(achitat) > 0 ? '' : ' (fără rândul „Avans plătit”)'}${d.avansDePlata && d.avansDePlata > 0 ? ` · avans de plătit ${fmtBani(d.avansDePlata, d.moneda)}${d.avansTermen ? ` până la ${ziLunaScurt(d.avansTermen)}` : ''}` : ''}`}
+            {!(nr(total) > 0) ? 'Fără preț — secțiunea de plată nu apare pe confirmare' : nr(total) > 0 && nr(achitat) >= nr(total) ? '✓ Pe confirmare: „Achitat integral”' : `Rest de plată pe confirmare: ${fmtBani(Math.max(0, Math.round((Math.max(0, d.total - d.achitat) - Math.max(0, Number(d.avansDePlata) || 0)) * 100) / 100), d.moneda)}${nr(achitat) > 0 ? '' : ' (fără rândul „Avans plătit”)'}${d.avansDePlata && d.avansDePlata > 0 ? ` · avans de plătit ${fmtBani(d.avansDePlata, d.moneda)}${d.avansTermen ? ` până la ${ziLunaAn(d.avansTermen)}` : ''}` : ''}`}
           </div>
 
           <div data-moneda-confirmare style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
