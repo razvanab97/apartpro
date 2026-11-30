@@ -20,6 +20,10 @@ const f2 = (n: number) => n.toLocaleString('ro-RO', { maximumFractionDigits: 2, 
 export default function ImpartireCheltuieli({ aptId }: { aptId: string }) {
   const [cfg, setCfg] = useState<Cfg | null>(null)
   const [manual, setManual] = useState(false)
+  // Update 314 (cerut direct: „la manual să putem edita și suma doar de pe o secțiune, nu de pe toate”): in Manual alegi
+  // coloana (sectiunea) editata; in afara lui, apasarea pe o singura suma o editeaza doar pe ea
+  const [sectiune, setSectiune] = useState<string>('toate')
+  const [celula, setCelula] = useState<string | null>(null)
   const [lunaNoua, setLunaNoua] = useState('')
   const [randuri, setRanduri] = useState<Rand[]>([])
   const [edit, setEdit] = useState(false)
@@ -118,6 +122,14 @@ export default function ImpartireCheltuieli({ aptId }: { aptId: string }) {
           ))}
         </div>
       )}
+      {manual && (
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 11, color: '#8EA3BF', marginRight: 2 }}>Editezi:</span>
+          {[{ k: 'toate', t: 'Toate', c: '#FCD34D' }, ...cols].map(c => (
+            <button key={c.k} data-sectiune={c.k} onClick={() => setSectiune(c.k)} style={{ padding: '3px 9px', borderRadius: 999, border: `1px solid ${sectiune === c.k ? c.c : 'rgba(148,190,255,0.2)'}`, background: sectiune === c.k ? 'rgba(252,211,77,0.1)' : 'transparent', color: sectiune === c.k ? c.c : '#8EA3BF', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{c.t}</button>
+          ))}
+        </div>
+      )}
       <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid rgba(148,190,255,0.1)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 460 }}>
           <thead><tr style={{ background: 'rgba(255,255,255,0.03)' }}>
@@ -130,12 +142,16 @@ export default function ImpartireCheltuieli({ aptId }: { aptId: string }) {
             {luni.map(([l, v]) => { const t = totalLuna(v); return (
               <tr key={l} style={{ borderTop: '1px solid rgba(148,190,255,0.08)' }}>
                 <td style={{ ...td, textAlign: 'left', fontFamily: 'inherit', fontWeight: 700, color: '#E6EEF9' }}>{LUNI[+l.slice(5) - 1].slice(0, 3)} {l.slice(2, 4)}</td>
-                {cols.map(c => <td key={c.k} style={{ ...td, color: eManual(l, c.k) ? '#FCD34D' : v[c.k] ? '#B9C7DA' : 'rgba(148,190,255,0.25)' }} title={eManual(l, c.k) ? 'Valoare pusă manual' : undefined}>
-                  {manual
-                    ? <input defaultValue={eManual(l, c.k) ? String(cfg.manual![l][c.k]) : ''} placeholder={v[c.k] && !eManual(l, c.k) ? String(Math.round(v[c.k])) : '—'} onBlur={e => { if (e.target.value !== (eManual(l, c.k) ? String(cfg.manual![l][c.k]) : '')) seteazaManual(l, c.k, e.target.value) }}
+                {cols.map(c => { const singura = celula === l + '|' + c.k, editabil = singura || (manual && (sectiune === 'toate' || sectiune === c.k)); return <td key={c.k} data-celula={l + '|' + c.k}
+                  onClick={() => { if (!editabil) setCelula(l + '|' + c.k) }}
+                  style={{ ...td, cursor: editabil ? undefined : 'pointer', color: eManual(l, c.k) ? '#FCD34D' : v[c.k] ? '#B9C7DA' : 'rgba(148,190,255,0.25)' }} title={editabil ? undefined : (eManual(l, c.k) ? 'Valoare pusă manual · ' : '') + 'Apasă ca să editezi doar această sumă'}>
+                  {editabil
+                    ? <input data-editare-suma autoFocus={singura} defaultValue={eManual(l, c.k) ? String(cfg.manual![l][c.k]) : ''} placeholder={v[c.k] && !eManual(l, c.k) ? String(Math.round(v[c.k])) : '—'}
+                        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLInputElement).value = eManual(l, c.k) ? String(cfg.manual![l][c.k]) : ''; (e.target as HTMLInputElement).blur() } }}
+                        onBlur={e => { if (e.target.value !== (eManual(l, c.k) ? String(cfg.manual![l][c.k]) : '')) seteazaManual(l, c.k, e.target.value); if (singura) setCelula(null) }}
                         inputMode="decimal" style={{ width: 70, padding: '3px 6px', fontSize: 12, textAlign: 'right', fontFamily: 'inherit', borderColor: eManual(l, c.k) ? 'rgba(252,211,77,0.5)' : undefined }} />
                     : v[c.k] ? f2(Math.round(v[c.k])) + (eManual(l, c.k) ? '*' : '') : '—'}
-                </td>)}
+                </td> })}
                 <td style={{ ...td, fontWeight: 800, color: '#E6EEF9' }}>{f2(Math.round(t))}</td>
                 <td style={{ ...td, fontWeight: 800, color: '#3DDC97' }}>{f2(Math.round(t / n * 100) / 100)}</td>
                 {(manual || Object.keys(cfg.note || {}).length > 0) && <td style={{ ...td, textAlign: 'left', fontFamily: 'inherit', color: '#B9C7DA' }}>
@@ -153,10 +169,10 @@ export default function ImpartireCheltuieli({ aptId }: { aptId: string }) {
           <button disabled={!lunaNoua} onClick={() => { if (!lunaNoua) return; salveaza({ ...cfg, luniExtra: [...new Set([...(cfg.luniExtra || []), lunaNoua])] }); setLunaNoua('') }}
             style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(148,190,255,0.25)', background: 'transparent', color: '#B9C7DA', fontSize: 12, fontWeight: 700, cursor: lunaNoua ? 'pointer' : 'default' }}>＋ Adaugă lună</button>
           {Object.keys(cfg.manual || {}).length > 0 && <button onClick={() => salveaza({ ...cfg, manual: {} })} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(248,113,113,0.3)', background: 'transparent', color: '#F87171', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>↺ Șterge valorile manuale</button>}
-          <span style={{ fontSize: 11, color: '#8EA3BF' }}>Scrii o sumă ca să înlocuiești calculul (galben = manual); golești câmpul ca să revii la calcul.</span>
+          <span style={{ fontSize: 11, color: '#8EA3BF' }}>Scrii o sumă ca să înlocuiești calculul (galben = manual); golești câmpul ca să revii la calcul. Alegi sus o singură coloană ca să editezi doar acea secțiune.</span>
         </div>
       )}
-      <div style={{ fontSize: 11, color: '#55688A' }}>{Object.keys(cfg.manual || {}).length > 0 ? '* valori puse manual · ' : ''}Calcul în timp real din Cheltuieli, pe luna în care e înregistrată plata{cfg.cuChirie ? ', cu chiria' : ', fără chirie'}.</div>
+      <div style={{ fontSize: 11, color: '#55688A' }}>{Object.keys(cfg.manual || {}).length > 0 ? '* valori puse manual · ' : ''}Calcul în timp real din Cheltuieli, pe luna în care e înregistrată plata{cfg.cuChirie ? ', cu chiria' : ', fără chirie'}. Apasă pe o sumă ca să o editezi doar pe ea.</div>
     </div>
   )
 }
