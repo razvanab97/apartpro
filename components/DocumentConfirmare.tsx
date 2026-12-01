@@ -4,6 +4,7 @@ import { X, Download, MessageCircle, Mail, Loader2, RotateCcw, Save, Check, Exte
 import { supabase, normalizeWaPhone } from '@/lib/supabase'
 import { SITE, WHATSAPP, codRezervare, nr, noptiIntre, numeSalutImplicit, type Limba } from '@/lib/confirmareDesen'
 import { documentConfirmarePdf, type DocPdf, type RandPdf } from '@/lib/documentConfirmarePdf'
+import { faraNrApartament } from '@/lib/adresaPublica'
 
 // Fereastra „📄 Document confirmare” (cerut direct: „ce document de confirmare recomanzi să generăm pentru fiecare
 // rezervare … cu buton” → „da, e bine, dar să putem să ștergem din informații dacă nu vrem să apară”).
@@ -139,7 +140,7 @@ export default function DocumentConfirmare({ rezervare, apt, onClose }: { rezerv
   const calculat: Record<string, string> = useMemo(() => ({
     o_nume: String(rezervare.nume_client || '').trim(), o_tel: String(rezervare.telefon_client || '').trim(), o_email: String(rezervare.email_client || '').trim(),
     o_pers: t.pers(Math.max(1, Number(rezervare.nr_persoane) || 1)),
-    c_apt: String(apt?.nume || '').trim(), c_adresa: String(apt?.adresa || '').trim(),
+    c_apt: String(apt?.nume || '').trim(), c_adresa: faraNrApartament(apt?.adresa),
     c_ci: `${dataLunga(rezervare.data_checkin)}, ${t.dela} ${oraCi}`, c_co: `${dataLunga(rezervare.data_checkout)}, ${t.panala} ${oraCo}`,
     c_nopti: t.nopti(nopti), c_cod: codRezervare(rezervare),
     p_pn: total > 0 ? bani(total / nopti) : '',

@@ -13,6 +13,7 @@ import { oreRezervare } from '@/lib/oreRezervare'
 // Observatiile INTERNE ale rezervarii (CNP etc.) nu apar niciodata pe confirmare.
 
 import { SITE, WHATSAPP, T, codRezervare, nr, fmtBani, ziLunaAn, noptiIntre, numeSalutImplicit, incarcaFonturi, deseneaza, type Limba, type DateConfirmare } from '@/lib/confirmareDesen'
+import { faraNrApartament } from '@/lib/adresaPublica'
 
 // PDF minim (o pagina, imaginea JPEG pe toata pagina, fara margini) - fara biblioteci
 function pdfDinJpeg(jpeg: Uint8Array, wPx: number, hPx: number): Blob {
@@ -110,7 +111,7 @@ export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   const im = implicite(r)
   const [, poza] = await Promise.all([incarcaFonturi(), aptId ? pozaApartament(aptId).then(p => incarcaImg(p.url)).catch(() => null) : Promise.resolve(null)])
   const d: DateConfirmare = {
-    limba: 'ro', prenume: numeSalutImplicit(r.nume_client, r.canal), nume: String(r.nume_client || '').trim(), cod: codRezervare(r), apt: String(apt?.nume || '').trim(), adresa: String(apt?.adresa || '').trim(),
+    limba: 'ro', prenume: numeSalutImplicit(r.nume_client, r.canal), nume: String(r.nume_client || '').trim(), cod: codRezervare(r), apt: String(apt?.nume || '').trim(), adresa: faraNrApartament(apt?.adresa),
     ci: r.data_checkin, co: r.data_checkout, oraCi: oreRezervare(r)?.de || '15:00', oraCo: oreRezervare(r)?.pana || '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
     total: im.totalImplicit, achitat: im.achitatImplicit, avansDePlata: im.avansDe, moneda: String(r.moneda || 'RON').toUpperCase(), totalBaza: null,
     avansTermen: im.avansDe > 0 ? im.avansTermen : null,
@@ -172,7 +173,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   useEffect(() => { let v = true; incarcaImg(pozaUrl).then(im => v && setPoza(im)); return () => { v = false } }, [pozaUrl])
 
   const d: DateConfirmare = useMemo(() => ({
-    limba, prenume, nume: String(rezervare.nume_client || '').trim(), cod: codRezervare(rezervare), apt: String(apt?.nume || '').trim(), adresa: String(apt?.adresa || '').trim(),
+    limba, prenume, nume: String(rezervare.nume_client || '').trim(), cod: codRezervare(rezervare), apt: String(apt?.nume || '').trim(), adresa: faraNrApartament(apt?.adresa),
     ci: rezervare.data_checkin, co: rezervare.data_checkout, oraCi, oraCo, oaspeti: Math.max(1, Number(oaspeti) || 1),
     ...(() => {
       const f = factor || 1, afis = factor ? monedaAfis : monedaBaza, conv = (x: number) => Math.round(x * f * 100) / 100
