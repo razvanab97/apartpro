@@ -1,4 +1,8 @@
 'use client'
+import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
+import { liberPeNopti, nopti as noptiLista, variante, type Varianta } from '@/lib/combinatii'
+const LUNI_C = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const ziScurta = (iso: string) => `${+iso.slice(8, 10)} ${LUNI_C[+iso.slice(5, 7) - 1]}`
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Modal, FormGroup, FormRow } from '@/components/ui'
@@ -44,6 +48,7 @@ export default function PriceCalc() {
   const [apts, setApts] = useState<{ id: string; nota: string; nume: string }[]>([])
   const [disponibile, setDisponibile] = useState<{ id: string; nota: string; nume: string }[] | null>(null)
   const [checkingDisp, setCheckingDisp] = useState(false)
+  const [combinate, setCombinate] = useState<Varianta[]>([])
 
   useEffect(() => {
     fetch('/api/curs-bnr')
@@ -59,17 +64,24 @@ export default function PriceCalc() {
   // Preturi live -> Calendar, cerut direct — recomanda ce apartamente sunt libere pentru
   // datele alese, fara sa astepti sa deschizi separat Calendarul.
   useEffect(() => {
-    if (!checkin || !checkout || apts.length === 0) { setDisponibile(null); return }
+    if (!checkin || !checkout || apts.length === 0) { setDisponibile(null); setCombinate([]); return }
     let cancelled = false
     setCheckingDisp(true)
-    Promise.resolve(supabase.from('rezervari').select('apartament_id')
-      .lt('data_checkin', checkout).gt('data_checkout', checkin)
-      .neq('status_rezervare', 'anulata')
-      .in('apartament_id', apts.map(a => a.id)))
-      .then(({ data }) => {
+    // + blocările proprietarilor și mentenanța (Update 320); din rezervări și datele, pentru variantele combinate
+    Promise.all([
+      supabase.from('rezervari').select('apartament_id,data_checkin,data_checkout,camera_semnalata')
+        .lt('data_checkin', checkout).gt('data_checkout', checkin)
+        .neq('status_rezervare', 'anulata')
+        .in('apartament_id', apts.map(a => a.id)),
+      supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
+    ])
+      .then(([{ data }, { data: bl }]) => {
         if (cancelled) return
-        const ocupateIds = new Set((data || []).map((r: any) => r.apartament_id))
-        setDisponibile(apts.filter(a => !ocupateIds.has(a.id)))
+        const rez = ((data || []) as any[]).filter(r => r.camera_semnalata !== 'NEALOCAT')
+        const zile = noptiLista(checkin, checkout)
+        const liber = liberPeNopti(apts, rez, blocariDinSetari(bl as any), zile)
+        setDisponibile(apts.filter(a => liber[a.id].every(Boolean)))
+        setCombinate(variante(apts, liber, zile))
         setCheckingDisp(false)
       })
       .catch(() => { if (!cancelled) setCheckingDisp(false) })
@@ -150,6 +162,27 @@ export default function PriceCalc() {
                     background: 'rgba(74,222,128,0.12)', border: '1px solid rgba(74,222,128,0.3)', color: '#4ADE80',
                   }}>{a.nota || a.nume}</span>
                 ))}
+              </div>
+            )}
+            {!checkingDisp && combinate.length > 0 && (
+              <div data-variante-combinate style={{ marginTop: disponibile && disponibile.length > 0 ? 12 : 8, paddingTop: 10, borderTop: '1px dashed rgba(159,215,255,0.15)' }}>
+                <div style={{ fontSize: 11, color: 'rgba(196,181,253,0.85)', marginBottom: 6 }}>🔀 Variante combinate ({combinate[0].mutari === 1 ? 'o mutare' : 'două mutări'})</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {combinate.map((v, i) => (
+                    <div key={i} data-varianta-combinata style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(167,139,250,0.07)', border: '1px solid rgba(167,139,250,0.22)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                        {v.segmente.map((sg, k) => (
+                          <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            {k > 0 && <span style={{ color: 'rgba(196,181,253,0.7)', fontSize: 12 }}>→</span>}
+                            <span title={sg.apt.nume} style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(167,139,250,0.15)', border: '1px solid rgba(167,139,250,0.35)', color: '#C4B5FD' }}>{sg.apt.nota || sg.apt.nume}</span>
+                            <span style={{ fontSize: 11, color: 'rgba(214,228,244,0.8)' }}>{ziScurta(sg.de)}–{ziScurta(sg.pana)} · {sg.nopti}n</span>
+                          </span>
+                        ))}
+                      </div>
+                      {v.flexibil && <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.5)', marginTop: 3 }}>mutarea se poate face oricând între {ziScurta(v.flexibil.de)} și {ziScurta(v.flexibil.pana)}</div>}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
