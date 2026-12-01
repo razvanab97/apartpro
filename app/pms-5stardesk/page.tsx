@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, tarifEfectiv, type SetariTarife } from '@/lib/tarife'
+import { aplicaRezervare5sd, noteazaInJurnal, CHEIE_MOD, type Aplicare } from '@/lib/pms5sdAplica'
 import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, CHEIE_TRIMITERI, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
@@ -21,7 +22,9 @@ const ET: Record<string, [string, string]> = {
 }
 
 export default function Pms5sdTest() {
-  const [stare, setStare] = useState<{ token_configurat: boolean; url_5sd_configurat: boolean } | null>(null)
+  const [stare, setStare] = useState<{ token_configurat: boolean; url_5sd_configurat: boolean; mod?: 'test' | 'real' } | null>(null)
+  // din test în real (Update 325): comutatorul modului + aplicarea unei rezervări din jurnal
+  const [modConf, setModConf] = useState(false), [aplic, setAplic] = useState('')
   const [apts, setApts] = useState<any[]>([]), [rez, setRez] = useState<any[]>([]), [bl, setBl] = useState<any[]>([]), [jur, setJur] = useState<any[]>([])
   const [tarife, setTarife] = useState<SetariTarife | null>(null), [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
   const [excluse, setExcluse] = useState<string[]>([])
@@ -72,6 +75,19 @@ export default function Pms5sdTest() {
     try { const r = await fetch('/api/pms-5stardesk/trimite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aptId: tAPT, confirmat: true, ce: tCe }) }); setTRez(await r.json()) }
     catch (e: any) { setTRez({ ok: false, eroare: e.message }) }
     setTRun(false); setTConf(false); load()
+  }
+  async function schimbaMod(m: 'test' | 'real') {
+    const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_MOD, valoare: m }, { onConflict: 'cheie' })
+    if (error) { alert('Nu s-a putut salva: ' + error.message); return }
+    setModConf(false); load()
+  }
+  async function aplicaDinJurnal(j: any) {
+    const k = j.la + j.r.reservationId; if (aplic) return
+    setAplic(k)
+    let a: Aplicare
+    try { a = await aplicaRezervare5sd(j.r) } catch (e: any) { a = { stare: 'eroare', detaliu: String(e?.message || e), la: new Date().toISOString() } }
+    await noteazaInJurnal(CHEIE_JURNAL, j.la, j.r.reservationId, a).catch(() => false)
+    setAplic(''); load()
   }
   async function golesteJurnal() { await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: '[]' }, { onConflict: 'cheie' }); load() }
 
@@ -205,12 +221,24 @@ export default function Pms5sdTest() {
 
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>4 · Rezervări primite de la 5starDesk (jurnal de test)</div>
-              <div style={sub}>Nu intră în rezervări. Fiecare e comparată cu ce există deja în apartpro (adus de sincronizarea actuală) — așa vedem dacă sistemul nou ar face exact ce trebuie, înainte să-l pornim.</div></div>
+            <div><div style={h2}>4 · Rezervări primite de la 5starDesk</div>
+              <div style={sub}>{stare?.mod === 'real'
+                ? <>Mod <b style={{ color: C.ok }}>REAL</b>: fiecare rezervare primită intră singură în apartpro (anulările se aplică și ele). Sincronizarea de noapte o recunoaște după ID și nu o dublează.</>
+                : <>Mod <b>TEST</b>: rezervările primite NU intră singure în apartpro — fiecare e comparată cu ce există deja; o poți crea cu butonul ei.</>}</div></div>
             <div style={{ display: 'flex', gap: 6, alignSelf: 'flex-start' }}>
               <button style={btn} onClick={load}>↻ Reîncarcă</button>
               {jur.length > 0 && <button style={{ ...btn, color: C.err }} onClick={golesteJurnal}>Golește</button>}
             </div>
+          </div>
+          <div data-pms-mod={stare?.mod || 'test'} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '4px 0 10px', padding: '9px 11px', borderRadius: 10, border: `1px solid ${stare?.mod === 'real' ? C.ok + '55' : C.line}`, background: stare?.mod === 'real' ? C.ok + '12' : 'transparent' }}>
+            <span style={{ fontSize: 12.5, color: C.text }}>{stare?.mod === 'real' ? '✅ Rezervările de la 5starDesk intră automat în apartpro' : '🧪 Rezervările de la 5starDesk rămân doar aici (test)'}</span>
+            {!modConf
+              ? <button data-mod-schimba style={{ ...btn, marginLeft: 'auto', color: stare?.mod === 'real' ? C.dim : C.ok, borderColor: stare?.mod === 'real' ? C.line : C.ok + '66' }} onClick={() => setModConf(true)}>{stare?.mod === 'real' ? 'Înapoi la test' : 'Trec pe REAL…'}</button>
+              : <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                  <span style={{ fontSize: 11.5, color: C.warn }}>{stare?.mod === 'real' ? 'Rezervările noi vor rămâne doar în jurnal.' : 'De acum, fiecare rezervare primită se creează/anulează singură în apartpro. Sigur?'}</span>
+                  <button data-mod-da style={{ ...btn, color: stare?.mod === 'real' ? C.text : C.ok, borderColor: C.ok + '66' }} onClick={() => schimbaMod(stare?.mod === 'real' ? 'test' : 'real')}>Da</button>
+                  <button style={btn} onClick={() => setModConf(false)}>Nu</button>
+                </span>}
           </div>
           <div data-pms-jurnal style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {incarcat && !jur.length && <div style={{ fontSize: 12.5, color: C.dim }}>Nimic primit încă. După activare, aici apar apelurile GetRooms și rezervările.</div>}
@@ -227,6 +255,10 @@ export default function Pms5sdTest() {
                   </div>
                   <div style={{ fontSize: 11.5, color: C.dim }}>#{r.reservationId} · {r.status} · {r.total ? `${r.total.toLocaleString('ro-RO')} ${r.moneda} · ` : ''}{r.oaspeti} pers.{r.copii ? ` (${r.copii} copii)` : ''} · primită {la}</div>
                   <div style={{ fontSize: 11.5, color: col }}>{c.detaliu}</div>
+                  {j.aplicat && <div data-aplicat={j.aplicat.stare} style={{ fontSize: 11.5, color: j.aplicat.stare === 'eroare' ? C.err : C.ok }}>{j.aplicat.stare === 'eroare' ? '✕ ' : '✓ '}{j.aplicat.detaliu} · {new Date(j.aplicat.la).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
+                  {(['lipseste', 'anulata_dar_activa', 'exista_diferit'] as const).includes(c.stare as any) && (i === jur.findIndex(x => x?.r?.reservationId === r.reservationId)) && (
+                    <div><button data-pms-aplica={c.stare} disabled={!!aplic} style={{ ...btn, color: c.stare === 'anulata_dar_activa' ? C.warn : C.acc, borderColor: (c.stare === 'anulata_dar_activa' ? C.warn : C.acc) + '66', opacity: aplic ? 0.6 : 1 }} onClick={() => aplicaDinJurnal(j)}>
+                      {aplic === j.la + r.reservationId ? 'Se aplică…' : c.stare === 'lipseste' ? '＋ Creează în apartpro' : c.stare === 'anulata_dar_activa' ? '✕ Anulează în apartpro' : '↻ Actualizează în apartpro'}</button></div>)}
                   {r.comentariu && <div style={{ fontSize: 11, color: C.dim, whiteSpace: 'pre-wrap' }}>{r.comentariu}</div>}
                 </div>)
             })}

@@ -1,26 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { roomTypes, citesteRezervare, tokenEgal, CHEIE_JURNAL, MAX_JURNAL, CHEIE_EXCLUSE, parseExcluse } from '@/lib/pms5sd'
+import { aplicaRezervare5sd, noteazaInJurnal, CHEIE_MOD, parseMod } from '@/lib/pms5sdAplica'
 
 // 5starDesk PMS Connect - endpoint-ul nostru (URL-ul dat la 5starDesk la activare), MOD TEST - vezi lib/pms5sd.ts.
 // 5starDesk -> noi: { action: 'GetRooms' } si { Method: 'reservation', Body: {...} }, cu „Authorization: Bearer <token>”.
 // Tokenul NU e in cod: variabila de mediu FIVESTAR_PMS_TOKEN (Vercel). Fara ea endpoint-ul refuza tot.
-// IN TEST: nicio scriere in `rezervari` - rezervarile primite merg doar in jurnalul de test (setari „pms5sd_test_rezervari”).
+// Orice rezervare primita intra intai in jurnal (setari „pms5sd_test_rezervari”). In modul TEST (implicit) ramane doar acolo;
+// in modul REAL (setari „pms5sd_mod” = 'real', comutat din pagina PMS Connect, Update 325) se scrie si in `rezervari`
+// (lib/pms5sdAplica.ts), iar rezultatul se noteaza pe intrarea din jurnal.
 
 export const dynamic = 'force-dynamic'
 const fara = { 'Cache-Control': 'no-store' }
 const tokenServer = () => String(process.env.FIVESTAR_PMS_TOKEN || '').trim()
 
-async function jurnal(intrare: Record<string, any>) {
+async function jurnal(intrare: Record<string, any>, la = new Date().toISOString()) {
   const { data } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_JURNAL).maybeSingle()
   let l: any[] = []; try { const v = JSON.parse(data?.valoare || '[]'); if (Array.isArray(v)) l = v } catch {}
-  const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: JSON.stringify([{ la: new Date().toISOString(), ...intrare }, ...l].slice(0, MAX_JURNAL)) }, { onConflict: 'cheie' })
+  const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: JSON.stringify([{ la, ...intrare }, ...l].slice(0, MAX_JURNAL)) }, { onConflict: 'cheie' })
   if (error) throw new Error(error.message)
 }
 
 // starea conexiunii pentru pagina de test (fara secrete: doar daca exista)
 export async function GET() {
-  return NextResponse.json({ ok: true, mod: 'test', token_configurat: !!tokenServer(), url_5sd_configurat: !!String(process.env.FIVESTAR_PMS_URL || '').trim() }, { headers: fara })
+  const { data } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_MOD).maybeSingle()
+  return NextResponse.json({ ok: true, mod: parseMod(data?.valoare), token_configurat: !!tokenServer(), url_5sd_configurat: !!String(process.env.FIVESTAR_PMS_URL || '').trim() }, { headers: fara })
 }
 
 export async function POST(req: NextRequest) {
@@ -45,8 +49,15 @@ export async function POST(req: NextRequest) {
   if (/^reservation$/i.test(actiune)) {
     const c = citesteRezervare(body)
     // salvam intai, raspundem OK doar dupa (5starDesk nu reincearca)
-    try { await jurnal(c.ok ? { tip: 'reservation', r: c.r } : { tip: 'reservation_invalida', detaliu: c.eroare }) }
+    const la = new Date().toISOString()
+    try { await jurnal(c.ok ? { tip: 'reservation', r: c.r } : { tip: 'reservation_invalida', detaliu: c.eroare }, la) }
     catch (e: any) { return NextResponse.json({ status: 'Eroare: nu am putut salva (' + String(e?.message || e).slice(0, 80) + ')' }, { status: 500, headers: fara }) }
+    // modul REAL: o scriem si in rezervari; o eroare aici NU se intoarce la 5starDesk (rezervarea e deja salvata in jurnal,
+    // de unde se poate crea din buton) - altfel 5starDesk ar considera-o respinsa si nu mai reincearca
+    if (c.ok) try {
+      const m = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_MOD).maybeSingle()
+      if (parseMod(m.data?.valoare) === 'real') await noteazaInJurnal(CHEIE_JURNAL, la, c.r.reservationId, await aplicaRezervare5sd(c.r))
+    } catch {}
     return NextResponse.json(c.ok ? { status: 'OK' } : { status: 'Eroare: ' + c.eroare }, { status: c.ok ? 200 : 400, headers: fara })
   }
   return NextResponse.json({ status: 'Eroare: actiune necunoscuta' }, { status: 400, headers: fara })
