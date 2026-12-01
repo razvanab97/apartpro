@@ -322,7 +322,8 @@ export default function PreturiPage() {
         .select('*').order('scanned_at',{ascending:false}).limit(1000)
       const rows = data||[]
       setHistory(rows)
-      if(selectLatestPeriod&&!restoredMonitorDatesRef.current&&rows[0]?.checkin&&rows[0]?.checkout){
+      // ultima perioadă scanată doar dacă nu e în trecut (Update 319: altfel rămâne ziua de azi)
+      if(selectLatestPeriod&&!restoredMonitorDatesRef.current&&rows[0]?.checkin&&rows[0]?.checkout&&rows[0].checkin>=today){
         setCheckinMonitor(rows[0].checkin)
         setCheckoutMonitor(rows[0].checkout)
         setScanDayMonitor(scanDay(rows[0]))
@@ -332,7 +333,7 @@ export default function PreturiPage() {
   }
 
   useEffect(() => {
-    const ci = add(1)
+    const ci = today   // check-in azi, check-out mâine (Update 319)
     const d = new Date(ci+'T12:00:00'); d.setDate(d.getDate()+1)
     setCheckinMonitor(ci); setCheckoutMonitor(fmt(d))
     setScanDayMonitor(today)
@@ -678,8 +679,9 @@ export default function PreturiPage() {
     if(saved.calWho) setCalWho(saved.calWho as any)
     if(saved.dataSelectata) setDataSelectata(saved.dataSelectata)
     if(saved.dataCheckout) setDataCheckout(saved.dataCheckout)
-    if(saved.checkinMonitor){ setCheckinMonitor(saved.checkinMonitor); restoredMonitorDatesRef.current = true }
-    if(saved.checkoutMonitor) setCheckoutMonitor(saved.checkoutMonitor)
+    // Monitorul pornește MEREU de azi (Update 319, cerut direct: „să fie mereu ziua actuală”): datele salvate nu se mai
+    // restaurează, iar ultima perioadă scanată nu mai suprascrie ziua de azi
+    restoredMonitorDatesRef.current = true
     if(saved.extraPairs){
       try{ const parsed=JSON.parse(saved.extraPairs); if(Array.isArray(parsed)) setExtraPairs(parsed) }catch{}
     }
@@ -714,9 +716,9 @@ export default function PreturiPage() {
     setCalGuests('2')
     setDataSelectata(today)
     const _co=new Date(today+'T12:00:00');_co.setDate(_co.getDate()+1);setDataCheckout(fmt(_co))
-    const ci=add(1)
+    const ci=today
     const d=new Date(ci+'T12:00:00');d.setDate(d.getDate()+1)
-    setCheckinMonitor(ci); setCheckoutMonitor(fmt(d))
+    setCheckinMonitor(ci); setCheckoutMonitor(fmt(d)); setScanDayMonitor(today)
     setExtraPairs([])
   }
 
