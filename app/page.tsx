@@ -345,9 +345,9 @@ export default function DashboardPage() {
   async function loadNumereLipsa(){
     const azi=new Date(); const pana=new Date(); pana.setDate(pana.getDate()+3)
     const f=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    const {data}=await supabase.from('rezervari').select('id,nume_client,data_checkin,data_checkout,canal,camera_semnalata,apartament:apartamente(nota,nume)')
+    const {data}=await supabase.from('rezervari').select('id,nume_client,data_checkin,data_checkout,canal,camera_semnalata,cod_rezervare_platforma,apartament:apartamente(nota,nume)')
       .is('telefon_client',null).neq('status_rezervare','anulata').gte('data_checkin',f(azi)).lte('data_checkin',f(pana)).order('data_checkin')
-    setNumereLipsa((data||[]).filter((r:any)=>r.camera_semnalata!=='NEALOCAT').map((r:any)=>({id:r.id,nume_client:r.nume_client,data_checkin:r.data_checkin,data_checkout:r.data_checkout,canal:r.canal,nota:r.apartament?.nota,apt:r.apartament?.nume})))
+    setNumereLipsa((data||[]).filter((r:any)=>r.camera_semnalata!=='NEALOCAT').map((r:any)=>({id:r.id,nume_client:r.nume_client,data_checkin:r.data_checkin,data_checkout:r.data_checkout,canal:r.canal,nota:r.apartament?.nota,apt:r.apartament?.nume,cod:r.cod_rezervare_platforma||undefined})))
   }
   useEffect(()=>{ loadNumereLipsa() },[])
   async function salveazaNumarRezervare(rezId:string,tel:string){

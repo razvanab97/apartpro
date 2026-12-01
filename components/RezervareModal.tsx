@@ -1,4 +1,5 @@
 'use client'
+import { oreRezervare, textOre } from '@/lib/oreRezervare'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase, normalizeWaPhone, pretRezervareText, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_DECONT_LABEL, STATUS_FACTURARE_LABEL, numVal, numInput, type Apartament } from '@/lib/supabase'
 import { X, Minus, Plus, Hash, ChevronDown, FileText, ExternalLink, Loader2, Moon, AlertTriangle, Phone, MessageCircle, Globe, Handshake, CircleDot, CalendarDays, Wallet, Receipt, History } from 'lucide-react'
@@ -607,7 +608,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
             <div style={{ fontSize: 13, color: C.text2, marginTop: 4 }}>
               {apt ? `${(apt as any).nota ? (apt as any).nota + ' · ' : ''}${apt.nume}` : 'Fără apartament'}
               <span style={{ color: C.faint }}> · </span>{fmtZi(editing.data_checkin)} → {fmtZi(editing.data_checkout)}
-              <span style={{ color: C.faint }}> · </span>{nopti} {nopti === 1 ? 'noapte' : 'nopți'}
+              <span style={{ color: C.faint }}> · </span>{nopti === 0 && editing.data_checkin ? `☀ de zi${textOre(editing) ? ' · ' + textOre(editing) : ''}` : `${nopti} ${nopti === 1 ? 'noapte' : 'nopți'}`}
               <span style={{ color: C.faint }}> · </span>{Number(editing.nr_persoane) || 1} pers.
             </div>
           </div>
@@ -665,6 +666,30 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                   </div>
                 </div>
               </div>
+              {/* orele de stat la locație (Update 317): obligatorii la rezervarea de zi (check-out în aceeași zi), opționale altfel */}
+              {(() => { const o = oreRezervare(editing), deZi = !!editing.data_checkin && editing.data_checkin === editing.data_checkout
+                const de = editing.ora_checkin ?? o?.de ?? '', pana = editing.ora_checkout ?? o?.pana ?? ''
+                const setOre = (p: { ora_checkin?: string; ora_checkout?: string }) => set({ ora_checkin: de, ora_checkout: pana, ...p })
+                return <div data-ore-locatie data-de-zi={deZi ? 'da' : 'nu'} style={{ marginTop: 10, padding: deZi ? '10px 12px' : 0, borderRadius: 10, background: deZi ? 'rgba(251,191,36,0.07)' : 'transparent', border: deZi ? '1px solid rgba(251,191,36,0.25)' : 'none' }}>
+                  {deZi && <div style={{ fontSize: 12, fontWeight: 700, color: '#FCD34D', marginBottom: 8 }}>☀ Rezervare de zi — fără noapte. Scrie orele de stat la locație.</div>}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div><Label>{deZi ? 'De la ora *' : 'Ora sosirii (opțional)'}</Label><input data-ora-sosire type="time" value={de} onChange={e => setOre({ ora_checkin: e.target.value })} placeholder="15:00" /></div>
+                    <div><Label>{deZi ? 'Până la ora *' : 'Ora plecării (opțional)'}</Label><input data-ora-plecare type="time" value={pana} onChange={e => setOre({ ora_checkout: e.target.value })} placeholder="11:00" /></div>
+                  </div>
+                  {deZi && (() => {
+                    // durate rapide (cerut direct: „să avem ore care sunt rezervate - 3, 4, 5, 6 ore până la ora X”): de la ora de sosire
+                    // (fără ea: următoarea oră plină dacă e azi, altfel 12:00) + N ore -> „până la ora …”
+                    const plus = (h: string, n: number) => { const [a, b] = h.split(':').map(Number); const t = Math.min(23 * 60 + 59, a * 60 + b + n * 60); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
+                    const start = de || (() => { const z = new Date(), azi = `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}`; return editing.data_checkin === azi ? `${String(Math.min(23, z.getHours() + 1)).padStart(2, '0')}:00` : '12:00' })()
+                    const durata = de && pana ? (Number(pana.slice(0, 2)) * 60 + Number(pana.slice(3)) - Number(de.slice(0, 2)) * 60 - Number(de.slice(3))) / 60 : 0
+                    return <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                      <span style={{ fontSize: 11.5, color: C.faint }}>Durată:</span>
+                      {[3, 4, 5, 6].map(h => <button key={h} type="button" data-durata-ore={h} onClick={() => setOre({ ora_checkin: start, ora_checkout: plus(start, h) })}
+                        style={{ padding: '5px 11px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: `1px solid ${durata === h ? 'rgba(251,191,36,0.8)' : 'rgba(159,215,255,0.2)'}`, background: durata === h ? 'rgba(245,158,11,0.2)' : 'transparent', color: durata === h ? '#FDE68A' : 'rgba(214,228,244,0.8)' }}>{h} ore</button>)}
+                      {de && pana && pana > de && <span data-pana-la style={{ fontSize: 12, fontWeight: 700, color: '#FCD34D' }}>→ până la ora {pana}{durata > 0 && ![3, 4, 5, 6].includes(durata) ? ` (${Math.round(durata * 10) / 10} ore)` : ''}</span>}
+                    </div> })()}
+                  {!deZi && !de && !pana && <div style={{ fontSize: 11, color: C.faint, marginTop: 4 }}>Gol = check-in 15:00, check-out 11:00. Pentru o rezervare de câteva ore, pune check-out în aceeași zi cu check-in.</div>}
+                </div> })()}
               {!editing.id && <div style={{ marginTop: 10 }}><AvertismentNealocate checkin={editing.data_checkin} checkout={editing.data_checkout} compact/></div>}
             </Group>
 

@@ -12,7 +12,7 @@ export type MesajRand = {
   // starea curateniei azi la apartament (Sosiri): gata -> mesajul urca primul, in ordinea orei la care s-a terminat
   curatenie?: { status: string; ora?: string | null; din?: string }   // din = curatata intr-o zi anterioara (dd.mm)
 }
-export type NumarLipsa = { id: string; nume_client: string; data_checkin: string; data_checkout: string; canal: string; nota?: string; apt?: string }
+export type NumarLipsa = { id: string; nume_client: string; data_checkin: string; data_checkout: string; canal: string; nota?: string; apt?: string; cod?: string }
 export type FilaMesaje = 'dim' | 'mul' | 'rec' | 'sos' | 'prop' | 'numere'
 
 const FILE: { k: FilaMesaje; t: string }[] = [
@@ -55,6 +55,13 @@ export default function MesajePeRand(p: {
   const [editez, setEditez] = useState(false)
   const [toast, setToast] = useState<{ msg: string; undoId?: string } | null>(null)
   const [numereInput, setNumereInput] = useState<Record<string, string>>({})
+  // „Copiază numele” / „Copiază codul” (Update 317, cerut direct: „la numere lipsă să avem buton de copiază a numelui, ca să
+  // ne ducem pe Booking și Airbnb să luăm numărul și să-l aducem în platformă”)
+  const [copiatNr, setCopiatNr] = useState<string | null>(null)
+  const copiazaNr = (k: string, v: string) => {
+    const ok = () => { setCopiatNr(k); setTimeout(() => setCopiatNr(x => x === k ? null : x), 1600) }
+    navigator.clipboard.writeText(v).then(ok).catch(() => { try { const ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok() } catch {} })
+  }
   const [salvate, setSalvate] = useState<Record<string, boolean>>({})
   // "Inapoi la ultimul mesaj" (cerut direct): istoricul mesajelor trimise / amanate in sesiunea asta;
   // revId = mesajul revazut (poate fi deja trimis -> "Retrimite"), altfel cartonasul e capul cozii
@@ -256,9 +263,15 @@ export default function MesajePeRand(p: {
                         {n.apt && <span style={{ fontSize: 13.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.apt}</span>}
                       </div>
                     )}
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: '#E8F4FF' }}>{n.nume_client}</div>
-                      <div style={{ fontSize: 11.5, color: 'rgba(159,215,255,0.5)' }}>sosește {fmtZi(n.data_checkin)} · {n.canal}</div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: 14, color: '#E8F4FF' }}>{n.nume_client}</div>
+                        <div style={{ fontSize: 11.5, color: 'rgba(159,215,255,0.5)' }}>sosește {fmtZi(n.data_checkin)} · {n.canal}{n.cod ? ` · ${n.cod}` : ''}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {[['nume', 'Copiază numele', n.nume_client], ...(n.cod ? [['cod', 'Copiază codul', n.cod]] : [])].map(([t, l, v]) => { const k = n.id + t, ok = copiatNr === k
+                          return <button key={t} data-copiaza-nr={t} onClick={() => copiazaNr(k, String(v || ''))} style={{ border: `1px solid ${ok ? 'rgba(74,222,128,0.5)' : 'rgba(159,215,255,0.25)'}`, background: ok ? 'rgba(74,222,128,0.12)' : 'rgba(77,163,255,0.08)', color: ok ? '#4ADE80' : '#9FD7FF', borderRadius: 8, padding: '5px 9px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>{ok ? '✓ Copiat' : `⧉ ${l}`}</button> })}
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <input value={val} onChange={e => setNumereInput(x => ({ ...x, [n.id]: e.target.value }))} placeholder="Număr de telefon"

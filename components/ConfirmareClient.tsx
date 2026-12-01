@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Copy, Check, Download, FileText, MessageCircle, Loader2, Upload } from 'lucide-react'
 import { supabase, normalizeWaPhone } from '@/lib/supabase'
 import { citesteGhid, incarcaMedia } from '@/lib/ghid'
+import { oreRezervare } from '@/lib/oreRezervare'
 
 // Confirmare de rezervare pentru client, ca imagine / PDF - design „Futuristic Luxury” reprodus dupa imaginea de
 // referinta aprobata (cerut direct: „1:1 cu imaginea de referință”, 1098×1432): antet AB HOMES, bifa neon, „Vă
@@ -48,7 +49,7 @@ function textConfirmare(d: DateConfirmare) {
     `🏠 ${d.apt}${d.adresa ? ` — ${d.adresa}` : ''}`,
     `📅 ${L.checkin}: ${data(d.ci)} · ${L.dela}${d.oraCi}`,
     `📅 ${L.checkout}: ${data(d.co)} · ${L.panala}${d.oraCo}`,
-    `👥 ${L.oaspeti(d.oaspeti)} · ${L.nopti(noptiIntre(d.ci, d.co))}`,
+    `👥 ${L.oaspeti(d.oaspeti)} · ${L.nopti(d.ci === d.co ? 0 : noptiIntre(d.ci, d.co))}`,
     // fara pret -> fara randurile de plata (ca pe poza)
     ...(total > 0 ? [`💳 ${L.total.charAt(0) + L.total.slice(1).toLowerCase()}: ${fmtBani(total, d.moneda)}${d.totalBaza ? ` (${d.totalBaza})` : ''} · ${plata}`] : []),
     ...(total > 0 && deP > 0 ? [`⏳ ${L.avansDeText}: ${fmtBani(deP, d.moneda)}${termenLung ? ` ${L.panaText} ${termenLung}` : ''}`] : []),
@@ -110,7 +111,7 @@ export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   const [, poza] = await Promise.all([incarcaFonturi(), aptId ? pozaApartament(aptId).then(p => incarcaImg(p.url)).catch(() => null) : Promise.resolve(null)])
   const d: DateConfirmare = {
     limba: 'ro', prenume: numeSalutImplicit(r.nume_client, r.canal), nume: String(r.nume_client || '').trim(), cod: codRezervare(r), apt: String(apt?.nume || '').trim(), adresa: String(apt?.adresa || '').trim(),
-    ci: r.data_checkin, co: r.data_checkout, oraCi: '15:00', oraCo: '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
+    ci: r.data_checkin, co: r.data_checkout, oraCi: oreRezervare(r)?.de || '15:00', oraCo: oreRezervare(r)?.pana || '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
     total: im.totalImplicit, achitat: im.achitatImplicit, avansDePlata: im.avansDe, moneda: String(r.moneda || 'RON').toUpperCase(), totalBaza: null,
     avansTermen: im.avansDe > 0 ? im.avansTermen : null,
   }
@@ -129,8 +130,9 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   // „Neplătit” = nimic platit (Încasat efectiv e completat implicit cu totalul, deci nu se ia de acolo -> nu mai iese „Achitat integral”)
   const [limba, setLimba] = useState<Limba>('ro')
   const [prenume, setPrenume] = useState(() => numeSalutImplicit(rezervare.nume_client, rezervare.canal))
-  const [oraCi, setOraCi] = useState('15:00')
-  const [oraCo, setOraCo] = useState('11:00')
+  // orele salvate pe rezervare (rezervare de zi / sosire-plecare stabilite), altfel 15:00 / 11:00
+  const [oraCi, setOraCi] = useState(oreRezervare(rezervare)?.de || '15:00')
+  const [oraCo, setOraCo] = useState(oreRezervare(rezervare)?.pana || '11:00')
   const [oaspeti, setOaspeti] = useState(String(Number(rezervare.nr_persoane) || 1))
   const [total, setTotal] = useState(String(totalImplicit || ''))
   const [achitat, setAchitat] = useState(String(im0.achitatImplicit))

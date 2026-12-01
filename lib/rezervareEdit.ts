@@ -1,5 +1,6 @@
 import { supabase, calculeazaDecont, type Apartament } from '@/lib/supabase'
 import { comisionPlatforma, procentPlatforma } from '@/lib/comisionPlatforma'
+import { HH, notaOre, faraNotaOre, oreRezervare } from '@/lib/oreRezervare'
 
 // Logica formularului complet de rezervare, comuna paginii Rezervari si calendarului (butonul
 // „Editează” din cardul rezervarii) - aceeasi salvare in ambele locuri, nu doua variante diferite.
@@ -35,7 +36,13 @@ export function decont(editing: any, apartamente: Apartament[]) {
 export function validareRezervare(editing: any): string | null {
   if (!editing.nume_client) return 'Completează numele clientului'
   if (!editing.data_checkin || !editing.data_checkout) return 'Completează datele'
-  if (editing.data_checkout <= editing.data_checkin) return 'Data checkout trebuie să fie după check-in'
+  if (editing.data_checkout < editing.data_checkin) return 'Data checkout nu poate fi înainte de check-in'
+  // rezervare de zi (check-out în aceeași zi): orele de stat la locație sunt obligatorii
+  if (editing.data_checkout === editing.data_checkin) {
+    const o = oreRezervare(editing), de = o?.de || '', pana = o?.pana || ''
+    if (!HH.test(de) || !HH.test(pana)) return 'Rezervare de zi: completează orele de stat la locație (de la – până la)'
+    if (pana <= de) return 'Rezervare de zi: ora de plecare trebuie să fie după ora de sosire'
+  }
   return null
 }
 
@@ -84,6 +91,9 @@ export function payloadRezervare(editing: any, apartamente: Apartament[]) {
   if ('culoare' in editing) payload.culoare = ['airbnb', 'booking'].includes(String(payload.canal || '').toLowerCase()) ? null : (editing.culoare === 'rosu' || editing.culoare === 'galben' ? editing.culoare : null)
   // rezervare Airbnb noua -> „De facturat”
   if (!editing.id && payload.canal === 'airbnb' && (!payload.status_facturare || payload.status_facturare === 'nefacturat')) payload.status_facturare = 'de_facturat'
+  // orele de stat la locație (coloane noi): trimise doar dacă sunt puse sau există deja în rând, ca fără migrare să nu blocheze
+  // (fără coloane, scrieRezervare le mută în observații)
+  for (const k of ['ora_checkin', 'ora_checkout']) if (k in editing) payload[k] = HH.test(String(editing[k] || '').slice(0, 5)) ? String(editing[k]).slice(0, 5) : null
   for (const k of ['id', 'apartament', 'proprietar', 'nr_nopti', 'created_at', 'updated_at', 'rezervare_id']) delete payload[k]
   return payload
 }
@@ -93,11 +103,25 @@ export async function salveazaRezervare(editing: any, apartamente: Apartament[])
   const invalid = validareRezervare(editing)
   if (invalid) return invalid
   const payload = payloadRezervare(editing, apartamente)
-  const { error } = editing.id
-    ? await supabase.from('rezervari').update(payload).setHeader('x-sursa', 'manual').eq('id', editing.id)
-    : await supabase.from('rezervari').insert(payload).setHeader('x-sursa', 'manual')
+  const { error } = await scrieRezervare(payload, editing.id || null, 'manual')
   if (error && /culoare/i.test(error.message)) return 'Culoarea nu se poate salva încă: rulează în Supabase migrarea pentru culoare (coloana culoare)'
   if (error && /avans_cerut|avans_termen/i.test(error.message)) return 'Avansul de încasat nu se poate salva încă: rulează în Supabase migrarea (coloanele avans_cerut, avans_termen)'
   if (error && /avans/i.test(error.message)) return 'Avansul nu se poate salva încă: rulează în Supabase migrarea pentru avans (coloanele avans, avans_data, avans_metoda)'
   return error ? error.message : null
+}
+
+// Scrie rândul (insert / update). Fără migrarea pentru ore (coloanele ora_checkin / ora_checkout), orele se mută în
+// observații („⏱ Ore la locație: 10:00–18:00”) și se reîncearcă - rezervarea de zi merge și înainte de migrare.
+export async function scrieRezervare(payload: any, id: string | null, sursa: string, select?: string): Promise<{ data: any; error: any }> {
+  const run = (p: any) => {
+    const q = id ? supabase.from('rezervari').update(p).setHeader('x-sursa', sursa).eq('id', id) : supabase.from('rezervari').insert(p).setHeader('x-sursa', sursa)
+    return (select ? (q as any).select(select).single() : q) as Promise<{ data: any; error: any }>
+  }
+  const r = await run(payload)
+  if (!r.error || !/ora_check(in|out)/i.test(r.error.message || '')) return r
+  const p2 = { ...payload }; const de = p2.ora_checkin, pana = p2.ora_checkout
+  delete p2.ora_checkin; delete p2.ora_checkout
+  const baza = faraNotaOre(p2.observatii)
+  p2.observatii = de && pana ? [baza, notaOre(de, pana)].filter(Boolean).join(' · ') : baza || null
+  return run(p2)
 }

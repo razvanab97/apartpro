@@ -9,7 +9,7 @@ export const T = {
   ro: {
     sub: 'CONFIRMARE REZERVARE', loc: 'IAȘI · APARTAMENTE PRIVATE', titlu: 'Rezervare confirmată', multumim: 'Vă mulțumim, ',
     sejur: 'Sejurul dumneavoastră la AB HOMES este confirmat.', apt: 'APARTAMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
-    dela: 'de la ', panala: 'până la ', oaspeti: (n: number) => n === 1 ? '1 oaspete' : `${n} oaspeți`, nopti: (n: number) => n === 1 ? '1 noapte' : `${n} nopți`,
+    dela: 'de la ', panala: 'până la ', oaspeti: (n: number) => n === 1 ? '1 oaspete' : `${n} oaspeți`, nopti: (n: number) => n === 0 ? 'rezervare de zi' : n === 1 ? '1 noapte' : `${n} nopți`,
     total: 'TOTAL SEJUR', avans: 'AVANS PLĂTIT', achitat: 'ACHITAT', rest: 'REST DE PLATĂ', integral: 'ACHITAT INTEGRAL',
     avansDe: 'AVANS DE PLĂTIT', panaScurt: 'PÂNĂ LA', panaLung: 'PÂNĂ LA DATA DE', avansDeText: 'Avans de plătit', panaText: 'până la',
     wa: 'Detalii pentru acces: le veți primi pe WhatsApp în ziua sosirii.', wa2: 'Check-in independent: cheia vă așteaptă la locație, într-un locker.', nr: 'NR. REZERVARE', motto: 'Sejurul dumneavoastră, pregătit cu grijă.',
@@ -19,7 +19,7 @@ export const T = {
   en: {
     sub: 'BOOKING CONFIRMATION', loc: 'IAȘI · PRIVATE STAYS', titlu: 'Booking confirmed', multumim: 'Thank you, ',
     sejur: 'Your stay at AB HOMES is confirmed.', apt: 'APARTMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
-    dela: 'from ', panala: 'until ', oaspeti: (n: number) => n === 1 ? '1 guest' : `${n} guests`, nopti: (n: number) => n === 1 ? '1 night' : `${n} nights`,
+    dela: 'from ', panala: 'until ', oaspeti: (n: number) => n === 1 ? '1 guest' : `${n} guests`, nopti: (n: number) => n === 0 ? 'day use' : n === 1 ? '1 night' : `${n} nights`,
     total: 'TOTAL STAY', avans: 'DEPOSIT PAID', achitat: 'PAID', rest: 'BALANCE DUE', integral: 'PAID IN FULL',
     avansDe: 'DEPOSIT DUE', panaScurt: 'BY', panaLung: 'PAYMENT DUE BY', avansDeText: 'Deposit due', panaText: 'by',
     wa: 'Access details: you will receive them on WhatsApp on the day of arrival.', wa2: 'Self check-in: the key will be waiting for you on site, in a locker.', nr: 'BOOKING NO.', motto: 'Your stay, thoughtfully curated.',
@@ -240,7 +240,7 @@ export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLIm
   // fara pret (totalul sters / 0) -> partea de plata nu apare deloc (cerut direct: „când ștergem prețul, să dispară și
   // din confirmare secțiunea de plată”); oaspetii si noptile se centreaza atunci pe cele doua jumatati ale cardului
   const total = Math.max(0, d.total), faraPret = !(total > 0)
-  const nN = noptiIntre(d.ci, d.co)
+  const nN = d.ci === d.co ? 0 : noptiIntre(d.ci, d.co)   // rezervare de zi (Update 317)
   ctx.font = LX(400, 25)
   const wO = 41 + ctx.measureText(L.oaspeti(d.oaspeti)).width, wN = 45 + ctx.measureText(L.nopti(nN)).width
   const dxO = faraPret ? Math.round(fx + fw / 4 - wO / 2 - 106) : 0, dxN = faraPret ? Math.round(fx + fw * 3 / 4 - wN / 2 - 334) : 0

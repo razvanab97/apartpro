@@ -1,4 +1,5 @@
 'use client'
+import { textOre } from '@/lib/oreRezervare'
 import { useEffect, useState, useRef } from 'react'
 import { CHEIE_BLOCARI, parseBlocari, blocataIn, type Blocare } from '@/lib/blocariProprietar'
 import { pregatesteCaptura, citesteRezervare, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
@@ -789,6 +790,22 @@ export default function CalendarPage() {
                           )
                         })()}
 
+                        {/* Rezervare de zi (Update 317: check-out în aceeași zi, cu orele de stat la locație) - pastilă în celula zilei */}
+                        {(()=>{
+                          const zi = rez.filter(x=>x.apartament?.id===apt.id && x.data_checkin===ds && x.data_checkout===ds)
+                          if(!zi.length) return null
+                          return zi.slice(0,2).map((x,i)=>(
+                            <div key={x.id} data-rez="1" data-rez-de-zi={x.id} title={`☀ Rezervare de zi · ${x.nume_client||''}${textOre(x)?' · '+textOre(x):''}`}
+                              onMouseDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}
+                              onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(x,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===x.id?null:{rez:x,x:e.clientX,y:e.clientY}) }}
+                              onMouseEnter={e=>{ if(!mobil&&!isDragging) setHover({rez:x,x:e.clientX,y:e.clientY}) }}
+                              onMouseLeave={()=>setHover(h=>h?.rez.id===x.id?null:h)}
+                              style={{ position:'absolute', left:3, right:3, bottom:3+i*19, height:17, borderRadius:6, background:'linear-gradient(135deg,rgba(251,191,36,0.9),rgba(245,158,11,0.8))', color:'#1F1400', fontSize:10, fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center', gap:2, overflow:'hidden', whiteSpace:'nowrap', cursor:'pointer', zIndex:6, outline:previz?.rez.id===x.id?'2px solid #fff':'none' }}>
+                              ☀ {textOre(x) ? textOre(x)!.replace(/:00/g,'') : (x.nume_client||'').split(' ')[0]}
+                            </div>
+                          ))
+                        })()}
+
                         {/* Mentenanta (blocare pana la „rezolvata”) - hasurat gri-rosu cu 🔧, click = detalii / rezolvata */}
                         {!r && (()=>{
                           const m = mentActiveLista.find(x => x.apt===apt.id && inMentenanta(x, ds))
@@ -1317,8 +1334,11 @@ Echipa AB Homes Iași`)}
 
           <div style={{ display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:8,marginBottom:12 }}>
             <div style={{ textAlign:'center',background:'rgba(255,255,255,0.03)',borderRadius:7,padding:'8px 4px' }}>
-              <div style={{ fontSize:14,fontWeight:700,color:'#fff' }}>{tooltip.rez.nr_nopti||'?'}</div>
-              <div style={{ fontSize:9,color:'rgba(159,215,255,0.4)',textTransform:'uppercase',letterSpacing:'.04em' }}>nopți</div>
+              {tooltip.rez.data_checkin===tooltip.rez.data_checkout
+                ? <><div data-tooltip-ore style={{ fontSize:13,fontWeight:700,color:'#FCD34D' }}>☀ {textOre(tooltip.rez)||'—'}</div>
+                    <div style={{ fontSize:9,color:'rgba(159,215,255,0.4)',textTransform:'uppercase',letterSpacing:'.04em' }}>de zi</div></>
+                : <><div style={{ fontSize:14,fontWeight:700,color:'#fff' }}>{tooltip.rez.nr_nopti||'?'}</div>
+                    <div style={{ fontSize:9,color:'rgba(159,215,255,0.4)',textTransform:'uppercase',letterSpacing:'.04em' }}>nopți</div></>}
             </div>
             <div style={{ textAlign:'center',background:'rgba(255,255,255,0.03)',borderRadius:7,padding:'8px 4px' }}>
               <div style={{ fontSize:14,fontWeight:700,color:'#fff' }}>{tooltip.rez.nr_persoane||'?'}</div>
