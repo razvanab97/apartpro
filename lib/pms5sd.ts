@@ -21,6 +21,7 @@ export const plusZile = (iso: string, n: number) => { const d = new Date(iso + '
 // Update 315 (cerut direct: „pentru mapare să scoatem locațiile următoare, să nu le mai trimită sistemul spre mapare”):
 // apartamente excluse de la 5starDesk (setari „pms5sd_excluse” = lista de id-uri) - nu apar la GetRooms, disponibilitate, prețuri
 export const CHEIE_EXCLUSE = 'pms5sd_excluse'
+export const CHEIE_TRIMITERI = 'pms5sd_trimiteri'   // jurnalul trimiterilor reale (test pe un apartament, Update 322)
 export const parseExcluse = (v: any): string[] => { try { const x = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(x) ? x.map(String) : [] } catch { return [] } }
 export const apartamenteActive = (apts: Apt[], excluse: string[] = []) => apts.filter(a => (!a.status || a.status === 'activ') && !excluse.includes(a.id))
 

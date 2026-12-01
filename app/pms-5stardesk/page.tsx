@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, type SetariTarife } from '@/lib/tarife'
-import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
+import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, CHEIE_TRIMITERI, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
 // trimite (camere, disponibilitate, preturi) si ce am primit de la 5starDesk, comparat cu ce avem deja din sincronizarea actuala.
@@ -25,10 +25,13 @@ export default function Pms5sdTest() {
   const [apts, setApts] = useState<any[]>([]), [rez, setRez] = useState<any[]>([]), [bl, setBl] = useState<any[]>([]), [jur, setJur] = useState<any[]>([])
   const [tarife, setTarife] = useState<SetariTarife | null>(null), [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
   const [excluse, setExcluse] = useState<string[]>([])
+  // trimitere de test pe UN apartament (Update 322)
+  const [tAPT, setTApt] = useState(''), [tConf, setTConf] = useState(false), [tRun, setTRun] = useState(false), [tRez, setTRez] = useState<any>(null), [trimiteri, setTrimiteri] = useState<any[]>([])
+  const [tCe, setTCe] = useState({ disp: true, preturi: false, restrictii: false })
   const azi = aziRo()
 
   async function load() {
-    const [s, a, r, b, j, tf, ex] = await Promise.all([
+    const [s, a, r, b, j, tf, ex, tr] = await Promise.all([
       fetch('/api/pms-5stardesk', { cache: 'no-store' }).then(x => x.json()).catch(() => null),
       supabase.from('apartamente').select('id,nume,status,pret_standard,capacitate_max').order('nume'),
       supabase.from('rezervari').select('id,apartament_id,data_checkin,data_checkout,status_rezervare,camera_semnalata,observatii,nume_client').gte('data_checkout', plusZile(azi, -120)),
@@ -36,7 +39,9 @@ export default function Pms5sdTest() {
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_JURNAL).maybeSingle(),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_TARIFE).maybeSingle(),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_EXCLUSE).maybeSingle(),
+      supabase.from('setari').select('valoare').eq('cheie', CHEIE_TRIMITERI).maybeSingle(),
     ])
+    try { const v = JSON.parse(tr.data?.valoare || '[]'); setTrimiteri(Array.isArray(v) ? v : []) } catch { setTrimiteri([]) }
     setExcluse(parseExcluse(ex.data?.valoare))
     setStare(s); setApts(a.data || []); setRez(r.data || []); setBl(blocariDinSetari(b.data) as any)  // blocari proprietari + mentenante active
     try { const v = JSON.parse(j.data?.valoare || '[]'); setJur(Array.isArray(v) ? v : []) } catch { setJur([]) }
@@ -59,6 +64,13 @@ export default function Pms5sdTest() {
   }
   const copiaza = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopiat(k); setTimeout(() => setCopiat(''), 1600) } catch {} }
   const json = (o: any) => JSON.stringify(o, null, 2)
+  async function trimiteTest() {
+    if (!tAPT || !tConf) return
+    setTRun(true); setTRez(null)
+    try { const r = await fetch('/api/pms-5stardesk/trimite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aptId: tAPT, confirmat: true, ce: tCe }) }); setTRez(await r.json()) }
+    catch (e: any) { setTRez({ ok: false, eroare: e.message }) }
+    setTRun(false); setTConf(false); load()
+  }
   async function golesteJurnal() { await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: '[]' }, { onConflict: 'cheie' }); load() }
 
   const zileGrila = Array.from({ length: zile }, (_, i) => plusZile(azi, i))
@@ -68,7 +80,7 @@ export default function Pms5sdTest() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
-      <PageHeader title="5starDesk PMS Connect — TEST" subtitle="În paralel cu sincronizarea actuală · nu trimite nimic și nu creează rezervări"
+      <PageHeader title="5starDesk PMS Connect — TEST" subtitle="În paralel cu sincronizarea actuală · trimite doar la „Trimite test” (un apartament) · nu creează rezervări"
         actions={<a href="/sync" style={{ ...btn, textDecoration: 'none' }}>← Sync 5starDesk</a>} />
       <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 1100, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
 
@@ -88,6 +100,41 @@ export default function Pms5sdTest() {
             <li>Le dai URL-ul de mai sus; ei apelează GetRooms și leagă fiecare apartament de camera lui din 5starDesk.</li>
             <li>Rezervările de pe Booking / Airbnb încep să apară mai jos, în „Rezervări primite” — <b>doar ca test</b>, comparate cu ce aduce deja sincronizarea actuală.</li>
           </ol>
+        </Card>
+
+        {/* trimitere de test pe un singur apartament (Update 322) */}
+        <Card style={{ padding: 16, border: '1px solid rgba(251,191,36,0.35)' }}>
+          <div style={h2}>🚀 Trimite test — un singur apartament</div>
+          <div style={sub}>Trimite la 5starDesk, DOAR pentru apartamentul ales, disponibilitatea, prețurile și minimul de nopți pe 365 de zile (exact ce vezi mai jos). Merge mai departe pe Booking / Airbnb. Celelalte apartamente nu se ating. Verifică apoi în 5starDesk → Calendar disponibilitate.</div>
+          {!stare?.url_5sd_configurat ? <div data-trimite-lipsa style={{ fontSize: 12.5, color: C.warn }}>Lipsește FIVESTAR_PMS_URL în Vercel (https://www.5stardesk.ro/pms/cm/iau_pms_extern.php), apoi Redeploy.</div> : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select data-trimite-apt value={tAPT} onChange={e => { const id = e.target.value, areT = !!(tarife?.apts[id]?.pret || tarife?.ajustari.some(x => x.sursa === 'manual' && x.apt === id)); setTApt(id); setTConf(false); setTRez(null); setTCe({ disp: true, preturi: areT, restrictii: !!tarife?.apts[id]?.pret }) }} style={{ padding: '7px 10px', borderRadius: 8, background: '#0A1424', color: C.text, border: `1px solid ${C.line}`, fontSize: 13 }}>
+                  <option value="">Alege apartamentul…</option>
+                  {active.map(a => <option key={a.id} value={a.id}>{scurt(a.nume)}</option>)}
+                </select>
+                {tAPT && ([['disp', 'Disponibilitate'], ['preturi', 'Prețuri'], ['restrictii', 'Minim de nopți']] as const).map(([k, l]) => (
+                  <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: C.text }}><input data-trimite-ce={k} type="checkbox" checked={tCe[k]} onChange={e => { setTCe(c => ({ ...c, [k]: e.target.checked })); setTConf(false) }} />{l}</label>))}
+                {tAPT && !tConf && (tCe.disp || tCe.preturi || tCe.restrictii) && <button data-trimite-pas1 style={{ ...btn, borderColor: 'rgba(251,191,36,0.5)', color: C.warn }} onClick={() => setTConf(true)}>Trimite test…</button>}
+              </div>
+              {tAPT && tConf && (() => { const a = active.find(x => x.id === tAPT), m = disp[tAPT] || {}, lib = Object.values(m).filter(v => v.AvailableRooms > 0).length, e = pr.find(x => x.RoomTypeId === tAPT)?.Entry || []
+                return <div data-trimite-confirmare style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <b>Trimit la 5starDesk pentru {a ? scurt(a.nume) : '?'}:</b>
+                  <span>• disponibilitate: {tCe.disp ? `${lib} nopți libere / ${365 - lib} ocupate sau blocate (365 de zile)` : 'nu'}</span>
+                  <span>• prețuri: {!tCe.preturi ? 'nu' : e.length ? `${e.length} zile, azi ${e.find(x => x.Date === azi)?.Rate || e[0].Rate} RON${tarife?.apts[tAPT]?.pret ? '' : ' — ⚠ prețul STANDARD, același în fiecare zi (apartamentul nu are Setare prețuri)'}` : 'fără preț — nu se trimit'}</span>
+                  <span>• minim de nopți: {!tCe.restrictii ? 'nu' : tarife?.apts[tAPT]?.pret ? 'pe toate zilele, din Setare prețuri' : 'fără setări — nu se trimite'}</span>
+                  <span style={{ color: C.warn }}>Apare pe Booking / Airbnb în câteva minute. Sigur trimit?</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button data-trimite-da disabled={tRun} onClick={trimiteTest} style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#D97706,#B45309)', color: '#fff', fontWeight: 700 }}>{tRun ? 'Se trimite…' : 'Da, trimite acum'}</button>
+                    <button disabled={tRun} onClick={() => setTConf(false)} style={btn}>Renunță</button>
+                  </div>
+                </div> })()}
+              {tRez && <div data-trimite-rezultat style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${tRez.ok ? 'rgba(74,222,128,0.4)' : 'rgba(248,113,113,0.4)'}`, background: tRez.ok ? 'rgba(74,222,128,0.07)' : 'rgba(248,113,113,0.07)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <b style={{ color: tRez.ok ? C.ok : C.err }}>{tRez.ok ? `✓ Trimis pentru ${tRez.apt} — 5starDesk a răspuns OK` : `✕ ${tRez.eroare || 'Nu a mers tot — vezi mai jos'}`}</b>
+                {(tRez.rezultate || []).map((x: any, i: number) => <span key={i} style={{ color: x.ok ? C.text : C.err }}>{x.ok ? '✓' : '✕'} {x.metoda}: {x.status} · <span style={{ color: C.dim }}>{x.detaliu}</span></span>)}
+              </div>}
+              {trimiteri.length > 0 && <div style={{ fontSize: 11.5, color: C.dim }}>Ultimele trimiteri: {trimiteri.slice(0, 5).map((t: any) => `${new Date(t.la).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ${t.nota} ${t.ok ? '✓' : '✕'}`).join(' · ')}</div>}
+            </div>)}
         </Card>
 
         <Card style={{ padding: 16 }}>
