@@ -16,6 +16,8 @@ export default function Pms5sdAuto() {
       preturi = false; sursa = new Set()
       try {
         const r = await fetch('/api/pms-5stardesk/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corp) }).then(x => x.json())
+        // rezultatul, pentru cine vrea să-l arate (Calendar → Prețuri, Update 328)
+        window.dispatchEvent(new CustomEvent('pms5sd:rezultat', { detail: r }))
         // altă trimitere în curs -> mai încercăm o dată peste 30 s, ca schimbarea să nu se piardă
         if (r?.sarit === 'altă trimitere e în curs') { preturi = preturi || corp.ce.preturi; corp.sursa.split(', ').forEach(s => s && sursa.add(s)); if (!t) t = setTimeout(trimite, 30000) }
       } catch {}

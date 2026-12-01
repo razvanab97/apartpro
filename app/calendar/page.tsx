@@ -17,6 +17,7 @@ import AvertismentNealocate from '@/components/AvertismentNealocate'
 import { ConnectionError } from '@/components/ui'
 import { inLei, laLei, eValuta, MONEDE_REZ } from '@/lib/moneda'
 import { CULORI_REZ, culoareRez, ePrivata, type CuloareRez } from '@/lib/culoareRezervare'
+import { usePreturiCalendar, CelulaPret, PanouPret } from '@/components/CalendarPreturi'
 import { CHEIE_MENTENANTA, parseMentenanta, active as mentActive, inMentenanta, eTemporara, ramas, DURATE_TEMPORARE, type Mentenanta } from '@/lib/mentenanta'
 
 type Rez = {
@@ -111,7 +112,10 @@ export default function CalendarPage() {
   const [year, setYear]         = useState(new Date().getFullYear())
   const [month, setMonth]       = useState(new Date().getMonth())
   const [selApt, setSelApt]     = useState('')
-  const [viewMode, setViewMode] = useState<'rez'|'sume'>('rez')
+  const [viewMode, setViewMode] = useState<'rez'|'sume'|'pret'>('rez')
+  // modul „Prețuri” (Update 328): panoul de modificare + reîncărcarea după salvare
+  const [panouPret, setPanouPret] = useState<{aptId:string;de:string;pana:string}|null>(null)
+  const [versPret, setVersPret] = useState(0)
   const [tooltip, setTooltip]   = useState<{rez:Rez;x:number;y:number}|null>(null)
   const [culoareSalvez, setCuloareSalvez] = useState(false)
   const [latEcran, setLatEcran] = useState(0)
@@ -244,6 +248,7 @@ export default function CalendarPage() {
 
   const days        = daysInMonth(year, month)
   const zileVizibile = days + ZILE_EXTRA   // luna curenta + primele zile din luna urmatoare
+  const { pret: preturi, mod: modPms } = usePreturiCalendar(viewMode==='pret', apts.map(a=>a.id), isoDate(year,month,1), zileVizibile, rezAll as any[], versPret)
   const displayApts = selApt ? apts.filter(a => a.id === selApt) : apts
   const rez         = selApt ? rezAll.filter(r => r.apartament?.id === selApt) : rezAll
 
@@ -574,9 +579,9 @@ export default function CalendarPage() {
 
         {/* toggle view */}
         <div style={{ display:'flex',borderRadius:7,overflow:'hidden',border:'1px solid rgba(77,163,255,0.25)',flexShrink:0 }}>
-          {(['rez','sume'] as const).map(m=>(
-            <button key={m} onClick={()=>setViewMode(m)} style={{ padding:'5px 12px',fontSize:11,fontWeight:600,cursor:'pointer',border:'none',background:viewMode===m?'rgba(77,163,255,0.35)':'transparent',color:viewMode===m?'#7BC8FF':'rgba(159,215,255,0.4)',transition:'all .15s' }}>
-              {m==='rez'?'Rezervări':'Sume'}
+          {(['rez','sume','pret'] as const).map(m=>(
+            <button key={m} data-vedere={m} onClick={()=>{ setViewMode(m); if(m!=='pret') setPanouPret(null) }} style={{ padding:'5px 12px',fontSize:11,fontWeight:600,cursor:'pointer',border:'none',background:viewMode===m?'rgba(77,163,255,0.35)':'transparent',color:viewMode===m?'#7BC8FF':'rgba(159,215,255,0.4)',transition:'all .15s' }}>
+              {m==='rez'?'Rezervări':m==='sume'?'Sume':'💰 Prețuri'}
             </button>
           ))}
         </div>
@@ -735,6 +740,8 @@ export default function CalendarPage() {
                         onMouseDown={e=>{
                           if(r){return} // nu incep drag pe rezervare existenta
                           if(mobil&&(previz||tooltip)){ e.preventDefault(); setPreviz(null); setTooltip(null); return }
+                          // telefon, modul Prețuri: atingerea deschide direct panoul de preț pe ziua aceea (zilele se extind din panou)
+                          if(mobil&&viewMode==='pret'){ e.preventDefault(); setPanouPret({aptId:apt.id,de:ds,pana:ds}); return }
                           e.preventDefault()
                           setDragStart({aptId:apt.id,day:d})
                           setDragEnd(d)
@@ -748,11 +755,17 @@ export default function CalendarPage() {
                           if(isDragging && dragStart?.aptId===apt.id && dragEnd){
                             const from=Math.min(dragStart.day,dragEnd)
                             const to=Math.max(dragStart.day,dragEnd)
+                            // modul Prețuri: selecția deschide panoul de preț (nu rezervare nouă)
+                            if(viewMode==='pret'){ setPanouPret({aptId:apt.id,de:isoDate(year,month,from),pana:isoDate(year,month,to)}); setDragStart(null); setDragEnd(null); setIsDragging(false); return }
                             openNewRez(apt.id,from,to)
                           }
                           setIsDragging(false)
                         }}
                         style={{ width:COL_W, flexShrink:0, height:ROW_H, position:'relative', background:cellBg, borderRight:`1px solid rgba(159,215,255,${isWk?'0.08':'0.04'})`, borderLeft: d===days+1 ? '2px solid rgba(167,139,250,0.45)' : isT ? '2px solid rgba(74,222,128,0.55)' : undefined, cursor:r?'default':'crosshair', transition:'background .05s' }}>
+
+                        {/* modul Prețuri: prețul de pe Booking pe zilele libere, de azi încolo */}
+                        {viewMode==='pret' && !r && !tail && ds>=today && preturi[apt.id]?.[ds]?.stare==='liber' && <CelulaPret p={preturi[apt.id][ds]} mobil={mobil}/>}
+                        {viewMode==='pret' && panouPret?.aptId===apt.id && ds>=panouPret.de && ds<=panouPret.pana && <div style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
 
                         {/* Reservation bar */}
                         {r && isStart && (()=>{
@@ -1423,6 +1436,7 @@ Echipa AB Homes Iași`)}
       )}
 
       {confirmareId&&<ConfirmareClient rezervareId={confirmareId} onClose={()=>setConfirmareId(null)}/>}
+      {viewMode==='pret' && panouPret && (()=>{ const a=apts.find(x=>x.id===panouPret.aptId); return a ? <PanouPret apt={a} de={panouPret.de} pana={panouPret.pana} setPana={z=>setPanouPret(p=>p&&{...p,pana:z<p.de?p.de:z})} pret={preturi[a.id]||{}} mod={modPms} onInchide={()=>setPanouPret(null)} onSalvat={()=>setVersPret(v=>v+1)}/> : null })()}
       {oferta&&<OfertaLink apts={apts} initial={oferta==='lista'?undefined:oferta} onClose={()=>{ setOferta(null); load() }}/>}
       {/* Editare - formularul complet de rezervare (comun cu pagina Rezervari) */}
       {editId&&(
