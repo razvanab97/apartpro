@@ -212,7 +212,7 @@ export default function Pms5sdTest() {
           </div>
           <div data-pms-preturi style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {active.map(a => { const e = pr.find(x => x.RoomTypeId === a.id)?.Entry || [], azi0 = e.find(x => x.Date === azi)?.Rate, vals = e.map(x => +x.Rate)
-              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tEf(a.id)?.standard ? <span style={{ color: C.dim }}> (bază: standard)</span> : null}</> : 'fără preț — nu s-ar trimite'}</span> })}
+              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi pe Booking{(() => { const ab = pr.find(x => x.RoomTypeId === a.id && x.RatePlanId === 'ABN')?.Entry || []; const v = ab.find(x => x.Date === azi)?.Rate || ab[0]?.Rate; return v ? <> · <b>{v}</b> pe Airbnb</> : null })()}{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tEf(a.id)?.standard ? <span style={{ color: C.dim }}> (bază: standard)</span> : null}</> : 'fără preț — nu s-ar trimite'}</span> })}
           </div>
         </Card>
 

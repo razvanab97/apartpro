@@ -6,9 +6,16 @@
 //   „pms5sd_test_rezervari”), comparate cu ce exista deja (adus de sincronizarea actuala); set_disp / set_prices NU se
 //   trimit - doar se calculeaza si se afiseaza (previzualizare).
 
-import { calculeazaZile, pretLista, tarifEfectiv, type SetariTarife } from './tarife'
+import { calculeazaZile, pretLista, netPentruLista, tarifEfectiv, type SetariTarife } from './tarife'
 
-export const RATE_PLAN = { RatePlanId: 'STD', RatePlanName: 'Standard' }
+// Update 332 (cerut direct: „către Airbnb pleacă un preț prea mare comparativ cu Booking - să fie același preț și pe o platformă
+// și pe alta”): DOUĂ tarife pe apartament. „STD” = Booking (încasat + comision + reducerea afișată - Genius/promoții, pe care
+// Booking o scade la oaspete), „ABN” = Airbnb (încasat + comisionul Airbnb, fără reducere). Oaspetele vede același preț pe
+// ambele, iar tu încasezi la fel. În 5starDesk, la mapare, tariful Airbnb se leagă de „Airbnb (ABN)”; până atunci rămâne pe STD.
+export const RATE_PLAN = { RatePlanId: 'STD', RatePlanName: 'Booking' }
+export const RATE_PLAN_AIRBNB = { RatePlanId: 'ABN', RatePlanName: 'Airbnb' }
+export const RATE_PLANS = [RATE_PLAN, RATE_PLAN_AIRBNB]
+const CANAL_PLAN = [['STD', 'booking'], ['ABN', 'airbnb']] as const
 export const CHEIE_JURNAL = 'pms5sd_test_rezervari'
 export const MAX_JURNAL = 120
 
@@ -27,7 +34,7 @@ export const apartamenteActive = (apts: Apt[], excluse: string[] = []) => apts.f
 
 // raspunsul la GetRooms
 export function roomTypes(apts: Apt[], excluse: string[] = []) {
-  return apartamenteActive(apts, excluse).map(a => ({ Id: a.id, Name: scurt(a.nume), RatePlans: [RATE_PLAN], ...(a.capacitate_max ? { GuestMax: Number(a.capacitate_max) } : {}) }))
+  return apartamenteActive(apts, excluse).map(a => ({ Id: a.id, Name: scurt(a.nume), RatePlans: RATE_PLANS, ...(a.capacitate_max ? { GuestMax: Number(a.capacitate_max) } : {}) }))
 }
 
 // noaptea `zi` e ocupata? (rezervare: check-in <= zi < check-out; blocare proprietar: de_la <= zi <= pana_la)
@@ -57,12 +64,14 @@ export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTa
     const te = t ? tarifEfectiv(t.set, a.id, a.pret_standard) : null, areMan = !!t?.set.ajustari.some(x => x.sursa === 'manual' && x.apt === a.id)
     if (t && (te || areMan)) {
       const ta2 = te?.t || { pret: 0 }
-      const z = calculeazaZile({ aptId: a.id, t: ta2, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })
-      return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: z.filter(x => x.net > 0).map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[t.set.trimis5sd])) })) }
+      const z = calculeazaZile({ aptId: a.id, t: ta2, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile }).filter(x => x.net > 0)
+      return CANAL_PLAN.map(([plan, canal]) => ({ RoomTypeId: a.id, RatePlanId: plan, Entry: z.map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[canal])) })) }))
     }
-    if (!(Number(a.pret_standard) > 0)) return null
-    return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: Array.from({ length: zile }, (_, i) => ({ Date: plusZile(de, i), Rate: String(Number(a.pret_standard)) })) }
-  }).filter(Boolean) as { RoomTypeId: string; RatePlanId: string; Entry: { Date: string; Rate: string }[] }[]
+    if (!(Number(a.pret_standard) > 0)) return []
+    // fără setări de preț deloc: prețul standard e cel de pe Booking; pe Airbnb același încasat
+    const ps = Number(a.pret_standard), c = t?.set.canale
+    return CANAL_PLAN.map(([plan, canal]) => ({ RoomTypeId: a.id, RatePlanId: plan, Entry: Array.from({ length: zile }, (_, i) => ({ Date: plusZile(de, i), Rate: String(canal === 'booking' || !c ? ps : pretLista(netPentruLista(ps, c.booking), c[canal])) })) }))
+  }).flat() as { RoomTypeId: string; RatePlanId: string; Entry: { Date: string; Rate: string }[] }[]
 }
 
 // Body.Rules pentru set_restrictions (formatul din documentația 5stardesk v1.0, Update 318): camera -> rate plan -> zi -> { MinStay }.
@@ -76,7 +85,7 @@ export function restrictions(apts: Apt[], de: string, zile: number, t: { set: Se
     if (!ta) continue
     const m: Record<string, { MinStay: number }> = {}
     for (const x of calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })) if (x.minNopti > 1) m[x.zi] = { MinStay: x.minNopti }
-    if (Object.keys(m).length) out[a.id] = { [RATE_PLAN.RatePlanId]: m }
+    if (Object.keys(m).length) out[a.id] = Object.fromEntries(RATE_PLANS.map(p => [p.RatePlanId, m]))
   }
   return out
 }

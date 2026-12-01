@@ -11,7 +11,7 @@ import { CHEIE_TARIFE, parseTarife, calculeazaZile, tarifEfectiv, pretLista, net
 // Setare prețuri, Update 321), salvat în setari „tarife_v1”; trimiterea automată (components/Pms5sdAuto, modul REAL) îl duce
 // singură spre 5starDesk după câteva secunde, iar rezultatul vine înapoi prin evenimentul „pms5sd:rezultat”.
 
-export type PretZi = { lista: number; min: number; manual: boolean; stare: string }
+export type PretZi = { lista: number; airbnb: number; min: number; manual: boolean; stare: string }
 const aziRo = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 
 export function usePreturiCalendar(activ: boolean, aptIds: string[], de: string, zile: number, rez: any[], versiune: number) {
@@ -45,7 +45,7 @@ export function usePreturiCalendar(activ: boolean, aptIds: string[], de: string,
       if (!te && !areMan) continue
       const m: Record<string, PretZi> = {}
       for (const z of calculeazaZile({ aptId: id, t: te?.t || { pret: 0 }, set, rez: rezLarg, blocari: bl, azi, de, zile }))
-        if (z.net > 0) m[z.zi] = { lista: pretLista(z.net, canal), min: z.minNopti, manual: pretManual(set, id, z.zi) != null, stare: z.stare }
+        if (z.net > 0) m[z.zi] = { lista: pretLista(z.net, canal), airbnb: pretLista(z.net, set.canale.airbnb), min: z.minNopti, manual: pretManual(set, id, z.zi) != null, stare: z.stare }
       out[id] = m
     }
     return out
@@ -75,7 +75,7 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
   const [val, setVal] = useState(''), [salvez, setSalvez] = useState(false), [msg, setMsg] = useState<{ t: string; c: string } | null>(null)
   const zile = useMemo(() => { const l: string[] = []; for (let z = de; z <= pana && l.length < 120; z = plusZile(z, 1)) l.push(z); return l }, [de, pana])
   const libere = zile.filter(z => pret[z] && pret[z].stare !== 'ocupat')
-  const v = libere.map(z => pret[z].lista), manuale = libere.filter(z => pret[z].manual).length
+  const v = libere.map(z => pret[z].lista), va = libere.map(z => pret[z].airbnb), manuale = libere.filter(z => pret[z].manual).length
   const zz = (z: string) => `${+z.slice(8, 10)}.${z.slice(5, 7)}`
 
   // rezultatul trimiterii automate (Pms5sdAuto)
@@ -115,7 +115,7 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
             <div style={{ fontSize: 14, fontWeight: 800, color: '#fff' }}>💰 {apt.nota ? `${apt.nota} · ` : ''}{apt.nume}</div>
             <div style={{ fontSize: 12, color: 'rgba(159,215,255,0.7)', marginTop: 2 }}>
               {zz(de)}{pana !== de ? ` → ${zz(pana)}` : ''} · {libere.length} {libere.length === 1 ? 'noapte liberă' : 'nopți libere'}
-              {v.length ? <> · acum <b style={{ color: '#BFE3FF' }}>{Math.min(...v) === Math.max(...v) ? Math.min(...v) : `${Math.min(...v)}–${Math.max(...v)}`} RON</b> pe Booking</> : null}
+              {v.length ? <> · acum <b style={{ color: '#BFE3FF' }}>{Math.min(...v) === Math.max(...v) ? Math.min(...v) : `${Math.min(...v)}–${Math.max(...v)}`} RON</b> pe Booking · <b style={{ color: '#BFE3FF' }}>{Math.min(...va) === Math.max(...va) ? Math.min(...va) : `${Math.min(...va)}–${Math.max(...va)}`}</b> pe Airbnb</> : null}
               {manuale ? <span style={{ color: '#FCD34D' }}> · {manuale} puse de mână</span> : null}
             </div>
           </div>
@@ -150,7 +150,7 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
         {manuale > 0 && <button data-pret-automat disabled={salvez} onClick={() => salveaza(() => null, 'Revenit la prețul automat')} style={{ alignSelf: 'flex-start', fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(159,215,255,0.25)', background: 'transparent', color: '#9FD7FF', cursor: 'pointer' }}>↺ Revino la prețul automat ({manuale} {manuale === 1 ? 'zi' : 'zile'})</button>}
         {!libere.length && <div style={{ fontSize: 12, color: '#FCD34D' }}>Zilele alese sunt ocupate sau fără preț — alege nopți libere.</div>}
         {msg && <div data-pret-mesaj style={{ fontSize: 12, color: msg.c }}>{msg.t}</div>}
-        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Prețul e cel de pe Booking; Airbnb primește același preț de la 5starDesk. Procentele se aplică pe prețul fiecărei zile. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
+        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Scrii prețul de pe Booking; Airbnb primește automat prețul echivalent (fără reducerea Booking), ca oaspetele să vadă același preț pe ambele. Procentele se aplică pe prețul fiecărei zile. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
       </div>
     </div>
   )

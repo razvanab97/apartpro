@@ -53,6 +53,17 @@ export default function TarifePage() {
   const [grDe, setGrDe] = useState(0), [grZile, setGrZile] = useState(14), [grCanal, setGrCanal] = useState<'net' | Canal>('net')
   const [grEdit, setGrEdit] = useState<string | null>(null)
 
+  // fila aleasă (ținută în browser) + starea trimiterii spre 5starDesk (Update 332)
+  const [tab, setTab] = useState<'preturi' | 'reguli' | 'calendar' | 'platforme'>('preturi')
+  useEffect(() => { try { const t = localStorage.getItem('tarife_tab'); if (t === 'preturi' || t === 'reguli' || t === 'calendar' || t === 'platforme') setTab(t) } catch {} }, [])
+  const alegeTab = (t: typeof tab) => { setTab(t); try { localStorage.setItem('tarife_tab', t) } catch {} }
+  const [stare5sd, setStare5sd] = useState<{ mod: string | null; ultima: { la: string; ok: boolean } | null } | null>(null)
+  async function incarcaStare5sd() {
+    const [s, t] = await Promise.all([fetch('/api/pms-5stardesk', { cache: 'no-store' }).then(r => r.json()).catch(() => null), supabase.from('setari').select('valoare').eq('cheie', 'pms5sd_trimiteri').maybeSingle()])
+    let u: any = null; try { u = JSON.parse(t.data?.valoare || '[]')[0] || null } catch {}
+    setStare5sd({ mod: s?.mod || null, ultima: u ? { la: u.la, ok: !!u.ok } : null })
+  }
+  useEffect(() => { incarcaStare5sd(); const f = () => incarcaStare5sd(); window.addEventListener('pms5sd:rezultat', f); return () => window.removeEventListener('pms5sd:rezultat', f) }, [])
   async function load() {
     setEroare('')
     const d3 = new Date(azi.slice(0, 7) + '-01T12:00:00Z'); d3.setUTCMonth(d3.getUTCMonth() - 3)
@@ -127,6 +138,48 @@ export default function TarifePage() {
         {mesaj && <div data-mesaj style={{ position: 'sticky', top: 8, zIndex: 20, padding: '9px 12px', borderRadius: 10, fontSize: 13, fontWeight: 600, background: /^Nu s-a/.test(mesaj) ? 'rgba(239,68,68,0.15)' : 'rgba(22,163,74,0.16)', border: `1px solid ${/^Nu s-a/.test(mesaj) ? 'rgba(248,113,113,0.4)' : 'rgba(74,222,128,0.4)'}`, color: /^Nu s-a/.test(mesaj) ? C.err : C.ok }}>{mesaj}</div>}
         {!incarcat && <div style={{ color: C.dim, fontSize: 13 }}>Se încarcă…</div>}
 
+        {/* Update 332 (cerut direct: „cum putem reorganiza această pagină astfel încât să aibă foarte mult sens și să fie ușor de lucrat”): file */}
+        <div data-stare-5sd style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, border: `1px solid ${stare5sd?.mod === 'real' ? 'rgba(74,222,128,0.35)' : C.line}`, background: stare5sd?.mod === 'real' ? 'rgba(74,222,128,0.07)' : 'rgba(255,255,255,0.02)', fontSize: 12.5, color: C.dim }}>
+          <span style={{ color: C.text, fontWeight: 700 }}>{stare5sd?.mod === 'real' ? '✅ Prețurile pleacă automat spre Booking și Airbnb' : '🧪 PMS Connect e pe TEST — prețurile nu pleacă spre platforme'}</span>
+          {stare5sd?.ultima && <span>· ultima trimitere {new Date(stare5sd.ultima.la).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} <b style={{ color: stare5sd.ultima.ok ? C.ok : C.err }}>{stare5sd.ultima.ok ? '✓ acceptată' : '✕ eroare'}</b></span>}
+          {nesalvat && <span style={{ color: C.warn, fontWeight: 600 }}>· ai modificări nesalvate — apasă „Salvează” ca să plece</span>}
+          <a href="/pms-5stardesk" style={{ marginLeft: 'auto', color: C.acc, fontSize: 12 }}>Detalii →</a>
+        </div>
+        <div data-tab-bar style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+          {([['preturi', '🏠 Prețuri pe apartament'], ['reguli', '🧠 Reguli automate'], ['calendar', '🗓 Calendar 12 luni'], ['platforme', '⚙️ Platforme și comisioane']] as const).map(([k, t]) => (
+            <button key={k} data-tab={k} onClick={() => alegeTab(k)} style={{ ...btn, whiteSpace: 'nowrap', padding: '8px 14px', fontSize: 13, borderColor: tab === k ? '#7BC8FF' : C.line, background: tab === k ? 'rgba(77,163,255,0.16)' : 'transparent', color: tab === k ? '#BFE3FF' : C.dim }}>{t}</button>
+          ))}
+        </div>
+        {tab === 'preturi' && <>
+        {/* 3 · PRET PE APARTAMENT */}
+        <Card style={{ padding: 16 }}>
+          <div style={h2}>🏠 Prețul pe apartament</div>
+          <div style={sub}>Scrii doar cât vrei să <b>încasezi</b> pe o noapte obișnuită. „Minim” = sub atât nu coboară nicio reducere automată (gol, ultimul minut). Costul lunar vine din Cheltuieli (media ultimelor 3 luni) — îl poți corecta. {fara}/{apts.length} apartamente au preț setat.</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {apts.map(a => { const t = tarif(a), p = prag(Number(t.costLunar) || 0, sm.ocupareTinta), rc = recomandat(Number(t.costLunar) || 0, sm), pret = Number(t.pret) || 0
+              const st = !pret ? null : p && pret < p ? { c: C.err, t: `sub pragul de acoperire (${p} lei)` } : rc && pret < rc ? { c: C.warn, t: `acoperă costurile, profit sub ${sm.profit}%` } : p ? { c: C.ok, t: 'acoperă costurile + profit' } : null
+              return (
+              <div key={a.id} data-apt-tarif={a.nota || a.id} style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${st ? st.c + '40' : C.line}`, background: 'rgba(255,255,255,0.02)', display: 'grid', gridTemplateColumns: 'minmax(120px,1.1fr) repeat(4,minmax(78px,0.7fr)) minmax(170px,1.4fr)', gap: 10, alignItems: 'end' }} className="tarif-rand">
+                <div style={{ alignSelf: 'center', minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}><span style={{ fontFamily: 'monospace', color: '#7BC8FF', marginRight: 6 }}>{a.nota}</span>{scurt(a.nume)}</div>
+                  {st && <div style={{ fontSize: 11, color: st.c, marginTop: 2 }}>● {st.t}</div>}
+                  {!pret && a.pret_standard ? <div style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>acum: preț standard {a.pret_standard} lei</div> : null}
+                </div>
+                <label><span style={lbl}>Vreau să încasez</span><Num data="pret" v={t.pret || null} ph={a.pret_standard ? String(a.pret_standard) : '—'} suf="lei" on={n => setApt(a.id, { pret: n ?? 0 })} /></label>
+                <label><span style={lbl}>Minim</span><Num data="minim" v={set.apts[a.id]?.minim ?? null} ph={pret ? String(minimEfectiv(t, sm)) : '—'} suf="lei" on={n => setApt(a.id, { minim: n })} /></label>
+                <label><span style={lbl}>Min. nopți</span><Num data="minnopti" v={set.apts[a.id]?.minNopti ?? null} ph="1" on={n => setApt(a.id, { minNopti: n })} /></label>
+                <label><span style={lbl}>Cost lunar</span><Num data="cost" v={set.apts[a.id]?.costLunar ?? null} ph={costAuto[a.id] ? String(costAuto[a.id]) : '—'} on={n => setApt(a.id, { costLunar: n })} /></label>
+                <div style={{ fontSize: 12, color: C.dim, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  {(() => { const pc = Number(tarifCalc(a).pret) || 0; return pc ? <div data-preturi-canale style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
+                    <span>Booking <b style={{ color: C.text, fontSize: 13 }}>{pretLista(pc, set.canale.booking)}</b></span><span>Airbnb <b style={{ color: C.text, fontSize: 13 }}>{pretLista(pc, set.canale.airbnb)}</b></span><span>Site <b style={{ color: C.text }}>{pretLista(pc, set.canale.site)}</b></span>
+                    {!pret && <span style={{ color: C.faint }}>(din prețul standard)</span>}
+                    {(() => { const bz = set.ajustari.filter(x => x.tip === 'baza' && x.sursa !== 'manual' && (x.apt === a.id || x.apt === 'toate') && x.de_la <= azi && azi <= x.pana_la).pop(); return bz ? <span data-baza-azi style={{ color: C.warn }}>· acum bază {bz.valoare} pe Booking ({bz.nume}, până {zz(bz.pana_la)})</span> : null })()}</div> : <span style={{ color: C.faint }}>Scrie prețul ca să vezi prețurile pe platforme</span> })()}
+                  {rc ? <div>Recomandat: <b style={{ color: C.vio }}>{rc} lei</b>{pret !== rc && <button data-foloseste-recomandat onClick={() => setApt(a.id, { pret: rc })} style={{ ...btn, padding: '2px 8px', fontSize: 11, marginLeft: 6 }}>Folosește</button>}</div> : null}
+                </div>
+              </div>) })}
+          </div>
+        </Card>
+
         {/* 1 · COMANDA RAPIDA */}
         <Card style={{ padding: 16 }}>
           <div style={h2}>⚡ Comandă rapidă</div>
@@ -152,49 +205,75 @@ export default function TarifePage() {
           </div>}
         </Card>
 
-        {/* 2 · PLATFORME */}
+        {/* 5b · GRILA PRETURI - editare directa pe apartament si zi */}
         <Card style={{ padding: 16 }}>
-          <div style={h2}>🏷 Comisioane și reduceri pe platforme</div>
-          <div style={sub}>Prețul de pe platformă e pus mai mare, astfel încât după comision și reducere (Genius, promoții, oferte mobile) să încasezi exact cât vrei.</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
-            {CANALE.map(({ k, nume }) => { const c = set.canale[k]; return (
-              <div key={k} data-canal={k} style={{ padding: 12, borderRadius: 10, border: `1px solid ${C.line}`, background: 'rgba(255,255,255,0.02)' }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 8 }}>{nume}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <label><span style={lbl}>Comision</span><Num data={`com-${k}`} v={c.comision} suf="%" on={n => setSet(s => ({ ...s, canale: { ...s.canale, [k]: { ...s.canale[k], comision: Math.max(0, Math.min(60, n ?? 0)) } } }))} /></label>
-                  <label><span style={lbl}>Reducere afișată</span><Num data={`red-${k}`} v={c.reducere} suf="%" on={n => setSet(s => ({ ...s, canale: { ...s.canale, [k]: { ...s.canale[k], reducere: Math.max(0, Math.min(60, n ?? 0)) } } }))} /></label>
-                </div>
-                <div style={{ fontSize: 12, color: C.dim, marginTop: 8 }}>Ca să încasezi {exemplu} lei → pui <b style={{ color: C.acc }}>{pretLista(exemplu, c)} lei</b></div>
-              </div>) })}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+            <div><div style={h2}>✏️ Grilă prețuri — editează direct pe apartament și zi</div>
+              <div style={sub}>Apasă pe un preț, scrie-l și Enter: se salvează imediat și devine prețul final al acelei nopți (regulile smart nu-l mai schimbă). Golești câmpul ca să revii la prețul calculat. Galben = pus de mână.</div></div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {([['net', 'Încasat'], ...CANALE.map(c => [c.k, c.nume])] as [string, string][]).map(([k, n]) => <button key={k} data-gr-canal={k} onClick={() => setGrCanal(k as any)} style={{ ...btn, padding: '4px 10px', fontSize: 12, borderColor: grCanal === k ? '#7BC8FF' : C.line, background: grCanal === k ? 'rgba(77,163,255,0.15)' : 'transparent' }}>{n}</button>)}
+            </div>
           </div>
+          {(() => {
+            const de = plusZile(azi, grDe), zileGr = Array.from({ length: grZile }, (_, i) => plusZile(de, i))
+            const canalS = grCanal === 'net' ? null : set.canale[grCanal]
+            const afis = (net: number) => canalS ? pretLista(net, canalS) : Math.round(net)
+            const randuri = apts.map(a => ({ a, z: calculeazaZile({ aptId: a.id, t: tarifCalc(a), set, rez, blocari: bl, azi, de, zile: grZile }) }))
+            const salveazaCel = async (a: Apt, zi: string, txt: string) => {
+              setGrEdit(null)
+              const v = txt.trim() === '' ? null : Number(txt.replace(',', '.'))
+              if (v != null && !(v > 0)) return
+              const vechi = pretManual(set, a.id, zi)
+              const net = v == null ? null : canalS ? netPentruLista(v, canalS) : Math.round(v)
+              if (net === vechi) return
+              await salveaza(setPretManual(set, a.id, zi, net), net == null ? `${a.nota || scurt(a.nume)} · ${zz(zi)}: revenit la prețul calculat ✓` : `${a.nota || scurt(a.nume)} · ${zz(zi)}: ${net} lei încasat${canalS ? ` (${v} pe ${CANALE.find(c => c.k === grCanal)?.nume})` : ''} ✓`)
+            }
+            const nMan = set.ajustari.filter(x => x.sursa === 'manual' && x.pana_la >= azi).length
+            return <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 8px', flexWrap: 'wrap' }}>
+                <button data-gr-prev disabled={grDe <= 0} onClick={() => setGrDe(d => Math.max(0, d - grZile))} style={{ ...btn, padding: '4px 10px', opacity: grDe <= 0 ? 0.4 : 1 }}>‹</button>
+                <b data-gr-interval style={{ fontSize: 13, color: C.text }}>{zz(zileGr[0])} – {zz(zileGr[zileGr.length - 1])}</b>
+                <button data-gr-next disabled={grDe >= 350} onClick={() => setGrDe(d => Math.min(351, d + grZile))} style={{ ...btn, padding: '4px 10px' }}>›</button>
+                {grDe > 0 && <button onClick={() => setGrDe(0)} style={{ ...btn, padding: '4px 10px', fontSize: 12 }}>Azi</button>}
+                <span style={{ flex: 1 }} />
+                {[7, 14, 30].map(n => <button key={n} data-gr-zile={n} onClick={() => setGrZile(n)} style={{ ...btn, padding: '4px 9px', fontSize: 12, borderColor: grZile === n ? '#7BC8FF' : C.line }}>{n} zile</button>)}
+              </div>
+              <div style={{ overflowX: 'auto', border: `1px solid ${C.line}`, borderRadius: 10 }}>
+                <table data-grila-preturi style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, minWidth: '100%' }}>
+                  <thead><tr>
+                    <th style={{ position: 'sticky', left: 0, zIndex: 2, background: '#0B1626', padding: '6px 8px', textAlign: 'left', color: C.faint, fontSize: 11 }}>Apt.</th>
+                    {zileGr.map(z => { const d = ziSapt(z); return <th key={z} style={{ padding: '5px 2px', minWidth: 52, color: d === 5 || d === 6 ? C.warn : C.faint, fontSize: 10.5, fontWeight: 700, whiteSpace: 'nowrap', borderLeft: `1px solid ${C.line}` }}>{ZS[d]}<br />{zz(z)}</th> })}
+                  </tr></thead>
+                  <tbody>{randuri.map(({ a, z }) => (
+                    <tr key={a.id} data-gr-apt={a.nota || scurt(a.nume)}>
+                      <td style={{ position: 'sticky', left: 0, zIndex: 1, background: '#0B1626', padding: '4px 8px', fontWeight: 700, color: C.text, whiteSpace: 'nowrap', borderTop: `1px solid ${C.line}` }} title={scurt(a.nume)}>{a.nota || scurt(a.nume).slice(0, 12)}</td>
+                      {z.map(d => { const k = a.id + '|' + d.zi, man = pretManual(set, a.id, d.zi) != null, ed = grEdit === k
+                        return <td key={d.zi} data-gr-cel={`${a.nota || scurt(a.nume)}|${d.zi}`} data-manual={man ? 'da' : 'nu'} onClick={() => { if (!ed) setGrEdit(k) }}
+                          title={d.stare !== 'liber' ? (d.stare === 'ocupat' ? 'Ocupat' : d.motivBlocare || 'Blocat') : d.motive.join(' · ') || 'Prețul de bază'}
+                          style={{ padding: 2, textAlign: 'center', borderTop: `1px solid ${C.line}`, borderLeft: `1px solid ${C.line}`, cursor: 'pointer', background: man ? 'rgba(251,191,36,0.12)' : d.stare === 'ocupat' ? 'rgba(77,163,255,0.08)' : d.stare === 'blocat' ? 'rgba(245,158,11,0.06)' : 'transparent' }}>
+                          {ed ? <input data-gr-input autoFocus type="number" inputMode="numeric" defaultValue={d.net > 0 ? afis(d.net) : ''}
+                              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setGrEdit(null) } }}
+                              onBlur={e => { if (grEdit === k) salveazaCel(a, d.zi, e.target.value) }}
+                              style={{ width: 52, padding: '4px 2px', fontSize: 12, textAlign: 'center', borderRadius: 6, border: '1px solid #7BC8FF', background: '#0A1424', color: C.text, MozAppearance: 'textfield' as any }} />
+                            : <div style={{ padding: '4px 0', fontVariantNumeric: 'tabular-nums', fontWeight: man ? 800 : 600, color: man ? C.warn : d.stare === 'liber' ? C.text : C.faint }}>
+                                {d.net > 0 ? afis(d.net) : <span style={{ color: C.faint }}>—</span>}
+                                {d.stare !== 'liber' && <div style={{ fontSize: 9, color: d.stare === 'ocupat' ? '#7BC8FF' : C.warn }}>{d.stare === 'ocupat' ? 'ocupat' : (d.motivBlocare || 'blocat').slice(0, 2)}</div>}
+                              </div>}
+                        </td> })}
+                    </tr>))}</tbody>
+                </table>
+              </div>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 11, color: C.faint, marginTop: 8 }}>
+                <span>Valori: {grCanal === 'net' ? 'cât încasezi pe noapte' : `prețul afișat pe ${CANALE.find(c => c.k === grCanal)?.nume} (scrii prețul de listă, se salvează încasatul)`}</span>
+                <span><b style={{ color: C.warn }}>■</b> pus de mână</span><span><b style={{ color: '#7BC8FF' }}>■</b> ocupat</span>
+                {nMan > 0 && <button data-gr-sterge-toate onClick={() => salveaza({ ...set, ajustari: set.ajustari.filter(x => x.sursa !== 'manual') }, 'Prețurile puse de mână au fost șterse ✓')} style={{ ...btn, padding: '3px 9px', fontSize: 11, color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕ Șterge toate prețurile puse de mână ({nMan})</button>}
+              </div>
+            </>
+          })()}
         </Card>
 
-        {/* 3 · PRET PE APARTAMENT */}
-        <Card style={{ padding: 16 }}>
-          <div style={h2}>🏠 Prețul pe apartament</div>
-          <div style={sub}>Scrii doar cât vrei să <b>încasezi</b> pe o noapte obișnuită. „Minim” = sub atât nu coboară nicio reducere automată (gol, ultimul minut). Costul lunar vine din Cheltuieli (media ultimelor 3 luni) — îl poți corecta. {fara}/{apts.length} apartamente au preț setat.</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {apts.map(a => { const t = tarif(a), p = prag(Number(t.costLunar) || 0, sm.ocupareTinta), rc = recomandat(Number(t.costLunar) || 0, sm), pret = Number(t.pret) || 0
-              const st = !pret ? null : p && pret < p ? { c: C.err, t: `sub pragul de acoperire (${p} lei)` } : rc && pret < rc ? { c: C.warn, t: `acoperă costurile, profit sub ${sm.profit}%` } : p ? { c: C.ok, t: 'acoperă costurile + profit' } : null
-              return (
-              <div key={a.id} data-apt-tarif={a.nota || a.id} style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${st ? st.c + '40' : C.line}`, background: 'rgba(255,255,255,0.02)', display: 'grid', gridTemplateColumns: 'minmax(120px,1.1fr) repeat(4,minmax(78px,0.7fr)) minmax(170px,1.4fr)', gap: 10, alignItems: 'end' }} className="tarif-rand">
-                <div style={{ alignSelf: 'center', minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}><span style={{ fontFamily: 'monospace', color: '#7BC8FF', marginRight: 6 }}>{a.nota}</span>{scurt(a.nume)}</div>
-                  {st && <div style={{ fontSize: 11, color: st.c, marginTop: 2 }}>● {st.t}</div>}
-                  {!pret && a.pret_standard ? <div style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>acum: preț standard {a.pret_standard} lei</div> : null}
-                </div>
-                <label><span style={lbl}>Vreau să încasez</span><Num data="pret" v={t.pret || null} ph={a.pret_standard ? String(a.pret_standard) : '—'} suf="lei" on={n => setApt(a.id, { pret: n ?? 0 })} /></label>
-                <label><span style={lbl}>Minim</span><Num data="minim" v={set.apts[a.id]?.minim ?? null} ph={pret ? String(minimEfectiv(t, sm)) : '—'} suf="lei" on={n => setApt(a.id, { minim: n })} /></label>
-                <label><span style={lbl}>Min. nopți</span><Num data="minnopti" v={set.apts[a.id]?.minNopti ?? null} ph="1" on={n => setApt(a.id, { minNopti: n })} /></label>
-                <label><span style={lbl}>Cost lunar</span><Num data="cost" v={set.apts[a.id]?.costLunar ?? null} ph={costAuto[a.id] ? String(costAuto[a.id]) : '—'} on={n => setApt(a.id, { costLunar: n })} /></label>
-                <div style={{ fontSize: 12, color: C.dim, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {pret ? <div data-preturi-canale style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{CANALE.map(({ k, nume }) => <span key={k}>{nume.split(' ')[0]} <b style={{ color: C.text }}>{pretLista(pret, set.canale[k])}</b></span>)}</div> : <span style={{ color: C.faint }}>Scrie prețul ca să vezi prețurile pe platforme</span>}
-                  {rc ? <div>Recomandat: <b style={{ color: C.vio }}>{rc} lei</b>{pret !== rc && <button data-foloseste-recomandat onClick={() => setApt(a.id, { pret: rc })} style={{ ...btn, padding: '2px 8px', fontSize: 11, marginLeft: 6 }}>Folosește</button>}</div> : null}
-                </div>
-              </div>) })}
-          </div>
-        </Card>
-
+        </>}
+        {tab === 'reguli' && <>
         {/* 4 · STRATEGII SMART */}
         <Card style={{ padding: 16 }}>
           <div style={h2}>🧠 Strategii smart</div>
@@ -308,73 +387,8 @@ export default function TarifePage() {
           </div>
         </Card>
 
-        {/* 5b · GRILA PRETURI - editare directa pe apartament si zi */}
-        <Card style={{ padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>✏️ Grilă prețuri — editează direct pe apartament și zi</div>
-              <div style={sub}>Apasă pe un preț, scrie-l și Enter: se salvează imediat și devine prețul final al acelei nopți (regulile smart nu-l mai schimbă). Golești câmpul ca să revii la prețul calculat. Galben = pus de mână.</div></div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {([['net', 'Încasat'], ...CANALE.map(c => [c.k, c.nume])] as [string, string][]).map(([k, n]) => <button key={k} data-gr-canal={k} onClick={() => setGrCanal(k as any)} style={{ ...btn, padding: '4px 10px', fontSize: 12, borderColor: grCanal === k ? '#7BC8FF' : C.line, background: grCanal === k ? 'rgba(77,163,255,0.15)' : 'transparent' }}>{n}</button>)}
-            </div>
-          </div>
-          {(() => {
-            const de = plusZile(azi, grDe), zileGr = Array.from({ length: grZile }, (_, i) => plusZile(de, i))
-            const canalS = grCanal === 'net' ? null : set.canale[grCanal]
-            const afis = (net: number) => canalS ? pretLista(net, canalS) : Math.round(net)
-            const randuri = apts.map(a => ({ a, z: calculeazaZile({ aptId: a.id, t: tarifCalc(a), set, rez, blocari: bl, azi, de, zile: grZile }) }))
-            const salveazaCel = async (a: Apt, zi: string, txt: string) => {
-              setGrEdit(null)
-              const v = txt.trim() === '' ? null : Number(txt.replace(',', '.'))
-              if (v != null && !(v > 0)) return
-              const vechi = pretManual(set, a.id, zi)
-              const net = v == null ? null : canalS ? netPentruLista(v, canalS) : Math.round(v)
-              if (net === vechi) return
-              await salveaza(setPretManual(set, a.id, zi, net), net == null ? `${a.nota || scurt(a.nume)} · ${zz(zi)}: revenit la prețul calculat ✓` : `${a.nota || scurt(a.nume)} · ${zz(zi)}: ${net} lei încasat${canalS ? ` (${v} pe ${CANALE.find(c => c.k === grCanal)?.nume})` : ''} ✓`)
-            }
-            const nMan = set.ajustari.filter(x => x.sursa === 'manual' && x.pana_la >= azi).length
-            return <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 8px', flexWrap: 'wrap' }}>
-                <button data-gr-prev disabled={grDe <= 0} onClick={() => setGrDe(d => Math.max(0, d - grZile))} style={{ ...btn, padding: '4px 10px', opacity: grDe <= 0 ? 0.4 : 1 }}>‹</button>
-                <b data-gr-interval style={{ fontSize: 13, color: C.text }}>{zz(zileGr[0])} – {zz(zileGr[zileGr.length - 1])}</b>
-                <button data-gr-next disabled={grDe >= 350} onClick={() => setGrDe(d => Math.min(351, d + grZile))} style={{ ...btn, padding: '4px 10px' }}>›</button>
-                {grDe > 0 && <button onClick={() => setGrDe(0)} style={{ ...btn, padding: '4px 10px', fontSize: 12 }}>Azi</button>}
-                <span style={{ flex: 1 }} />
-                {[7, 14, 30].map(n => <button key={n} data-gr-zile={n} onClick={() => setGrZile(n)} style={{ ...btn, padding: '4px 9px', fontSize: 12, borderColor: grZile === n ? '#7BC8FF' : C.line }}>{n} zile</button>)}
-              </div>
-              <div style={{ overflowX: 'auto', border: `1px solid ${C.line}`, borderRadius: 10 }}>
-                <table data-grila-preturi style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, minWidth: '100%' }}>
-                  <thead><tr>
-                    <th style={{ position: 'sticky', left: 0, zIndex: 2, background: '#0B1626', padding: '6px 8px', textAlign: 'left', color: C.faint, fontSize: 11 }}>Apt.</th>
-                    {zileGr.map(z => { const d = ziSapt(z); return <th key={z} style={{ padding: '5px 2px', minWidth: 52, color: d === 5 || d === 6 ? C.warn : C.faint, fontSize: 10.5, fontWeight: 700, whiteSpace: 'nowrap', borderLeft: `1px solid ${C.line}` }}>{ZS[d]}<br />{zz(z)}</th> })}
-                  </tr></thead>
-                  <tbody>{randuri.map(({ a, z }) => (
-                    <tr key={a.id} data-gr-apt={a.nota || scurt(a.nume)}>
-                      <td style={{ position: 'sticky', left: 0, zIndex: 1, background: '#0B1626', padding: '4px 8px', fontWeight: 700, color: C.text, whiteSpace: 'nowrap', borderTop: `1px solid ${C.line}` }} title={scurt(a.nume)}>{a.nota || scurt(a.nume).slice(0, 12)}</td>
-                      {z.map(d => { const k = a.id + '|' + d.zi, man = pretManual(set, a.id, d.zi) != null, ed = grEdit === k
-                        return <td key={d.zi} data-gr-cel={`${a.nota || scurt(a.nume)}|${d.zi}`} data-manual={man ? 'da' : 'nu'} onClick={() => { if (!ed) setGrEdit(k) }}
-                          title={d.stare !== 'liber' ? (d.stare === 'ocupat' ? 'Ocupat' : d.motivBlocare || 'Blocat') : d.motive.join(' · ') || 'Prețul de bază'}
-                          style={{ padding: 2, textAlign: 'center', borderTop: `1px solid ${C.line}`, borderLeft: `1px solid ${C.line}`, cursor: 'pointer', background: man ? 'rgba(251,191,36,0.12)' : d.stare === 'ocupat' ? 'rgba(77,163,255,0.08)' : d.stare === 'blocat' ? 'rgba(245,158,11,0.06)' : 'transparent' }}>
-                          {ed ? <input data-gr-input autoFocus type="number" inputMode="numeric" defaultValue={d.net > 0 ? afis(d.net) : ''}
-                              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setGrEdit(null) } }}
-                              onBlur={e => { if (grEdit === k) salveazaCel(a, d.zi, e.target.value) }}
-                              style={{ width: 52, padding: '4px 2px', fontSize: 12, textAlign: 'center', borderRadius: 6, border: '1px solid #7BC8FF', background: '#0A1424', color: C.text, MozAppearance: 'textfield' as any }} />
-                            : <div style={{ padding: '4px 0', fontVariantNumeric: 'tabular-nums', fontWeight: man ? 800 : 600, color: man ? C.warn : d.stare === 'liber' ? C.text : C.faint }}>
-                                {d.net > 0 ? afis(d.net) : <span style={{ color: C.faint }}>—</span>}
-                                {d.stare !== 'liber' && <div style={{ fontSize: 9, color: d.stare === 'ocupat' ? '#7BC8FF' : C.warn }}>{d.stare === 'ocupat' ? 'ocupat' : (d.motivBlocare || 'blocat').slice(0, 2)}</div>}
-                              </div>}
-                        </td> })}
-                    </tr>))}</tbody>
-                </table>
-              </div>
-              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 11, color: C.faint, marginTop: 8 }}>
-                <span>Valori: {grCanal === 'net' ? 'cât încasezi pe noapte' : `prețul afișat pe ${CANALE.find(c => c.k === grCanal)?.nume} (scrii prețul de listă, se salvează încasatul)`}</span>
-                <span><b style={{ color: C.warn }}>■</b> pus de mână</span><span><b style={{ color: '#7BC8FF' }}>■</b> ocupat</span>
-                {nMan > 0 && <button data-gr-sterge-toate onClick={() => salveaza({ ...set, ajustari: set.ajustari.filter(x => x.sursa !== 'manual') }, 'Prețurile puse de mână au fost șterse ✓')} style={{ ...btn, padding: '3px 9px', fontSize: 11, color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕ Șterge toate prețurile puse de mână ({nMan})</button>}
-              </div>
-            </>
-          })()}
-        </Card>
-
+        </>}
+        {tab === 'calendar' && <>
         {/* 6 · CALENDAR PRETURI */}
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
@@ -414,16 +428,39 @@ export default function TarifePage() {
           </> })()}
         </Card>
 
-        {/* 7 · 5STARDESK */}
+        </>}
+        {tab === 'platforme' && <>
+        {/* 2 · PLATFORME */}
         <Card style={{ padding: 16 }}>
-          <div style={h2}>🔌 Trimiterea spre platforme (5starDesk PMS Connect)</div>
-          <div style={sub}>5starDesk primește un singur preț pe zi pentru fiecare apartament. Alege pentru ce platformă e calculat; diferența pentru celelalte se pune o singură dată în 5starDesk, ca ajustare pe canal (ex. Airbnb {(() => { const b = pretLista(1000, set.canale.booking), a = pretLista(1000, set.canale.airbnb); const d = Math.round((a / b - 1) * 100); return `${d > 0 ? '+' : ''}${d}%` })()} față de Booking).</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {CANALE.map(({ k, nume }) => <button key={k} data-trimis={k} onClick={() => setSet(s => ({ ...s, trimis5sd: k as Canal }))} style={{ ...btn, borderColor: set.trimis5sd === k ? '#7BC8FF' : C.line, background: set.trimis5sd === k ? 'rgba(77,163,255,0.15)' : 'transparent' }}>{nume}</button>)}
-            <a href="/pms-5stardesk" style={{ fontSize: 12, color: C.acc, marginLeft: 4 }}>Vezi ce s-ar trimite →</a>
+          <div style={h2}>🏷 Comisioane și reduceri pe platforme</div>
+          <div style={sub}>Prețul de pe platformă e pus mai mare, astfel încât după comision și reducere (Genius, promoții, oferte mobile) să încasezi exact cât vrei.</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+            {CANALE.map(({ k, nume }) => { const c = set.canale[k]; return (
+              <div key={k} data-canal={k} style={{ padding: 12, borderRadius: 10, border: `1px solid ${C.line}`, background: 'rgba(255,255,255,0.02)' }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 8 }}>{nume}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <label><span style={lbl}>Comision</span><Num data={`com-${k}`} v={c.comision} suf="%" on={n => setSet(s => ({ ...s, canale: { ...s.canale, [k]: { ...s.canale[k], comision: Math.max(0, Math.min(60, n ?? 0)) } } }))} /></label>
+                  <label><span style={lbl}>Reducere afișată</span><Num data={`red-${k}`} v={c.reducere} suf="%" on={n => setSet(s => ({ ...s, canale: { ...s.canale, [k]: { ...s.canale[k], reducere: Math.max(0, Math.min(60, n ?? 0)) } } }))} /></label>
+                </div>
+                <div style={{ fontSize: 12, color: C.dim, marginTop: 8 }}>Ca să încasezi {exemplu} lei → pui <b style={{ color: C.acc }}>{pretLista(exemplu, c)} lei</b></div>
+              </div>) })}
           </div>
-          <div style={{ fontSize: 12, color: C.warn, marginTop: 10 }}>PMS Connect e încă în test: nimic nu pleacă spre Booking / Airbnb până la activare (când primim tokenul de la 5starDesk). Până atunci prețurile de aici sunt reperul pe care îl pui manual în 5starDesk; site-ul le poate folosi când îl legăm.</div>
         </Card>
+
+        {/* 7 · 5STARDESK - doua tarife (Update 332) */}
+        <Card style={{ padding: 16 }}>
+          <div style={h2}>🔌 Trimiterea spre Booking și Airbnb (5starDesk)</div>
+          <div style={sub}>Fiecare salvare de aici (și din Calendar → Prețuri) pleacă singură spre 5starDesk în câteva secunde, plus totul în fiecare noapte la 03:30. Se trimit <b>două tarife</b> pe apartament, ca oaspetele să vadă același preț pe ambele platforme, iar tu să încasezi la fel:</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 10 }}>
+            {([['STD', 'booking', 'Booking'], ['ABN', 'airbnb', 'Airbnb']] as const).map(([id, k, nume]) => <div key={id} data-tarif-plan={id} style={{ padding: 12, borderRadius: 10, border: `1px solid ${C.line}`, background: 'rgba(255,255,255,0.02)', fontSize: 12.5, color: C.dim }}>
+              <b style={{ color: C.text }}>{nume}</b> <span style={{ fontFamily: 'monospace' }}>(tarif {id})</span><br />
+              încasat {exemplu} lei → pe {nume} se trimite <b style={{ color: C.acc }}>{pretLista(exemplu, set.canale[k])} lei</b>{set.canale[k].reducere ? <> → oaspetele vede <b style={{ color: C.text }}>{Math.round(pretLista(exemplu, set.canale[k]) * (1 - set.canale[k].reducere / 100))} lei</b> după reducerea de {set.canale[k].reducere}%</> : <> → oaspetele vede <b style={{ color: C.text }}>{pretLista(exemplu, set.canale[k])} lei</b></>}
+            </div>)}
+          </div>
+          <div style={{ fontSize: 12, color: C.warn, marginTop: 10 }}>O singură dată în 5starDesk: la Conexiune PMS extern → mapare, leagă tariful <b>Airbnb</b> de „Airbnb (ABN)” și tariful <b>Booking</b> de „Booking (STD)”. Până faci asta, Airbnb primește tot prețul de Booking. Dacă Airbnb îi arată oaspetelui și o taxă de serviciu (comision împărțit), scrie la Airbnb comisionul tău real (~3%).</div>
+          <a href="/pms-5stardesk" style={{ display: 'inline-block', fontSize: 12, color: C.acc, marginTop: 8 }}>Vezi exact ce se trimite →</a>
+        </Card>
+        </>}
       </div>
       <style>{`.curba-inp::-webkit-inner-spin-button,.curba-inp::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.curba-inp{-moz-appearance:textfield}
       @media (max-width: 760px){ .strat-rand{ flex-direction: column; align-items: flex-start !important; } .strat-rand > div{ width: 100%; } .tarif-rand{ grid-template-columns: 1fr 1fr !important; } .tarif-rand > div:first-child, .tarif-rand > div:last-child{ grid-column: 1 / -1; } }`}</style>

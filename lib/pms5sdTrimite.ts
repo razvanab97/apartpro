@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, calculeazaZile, tarifEfectiv } from '@/lib/tarife'
-import { allocation, rates, cerere, plusZile, apartamenteActive, RATE_PLAN, CHEIE_EXCLUSE, parseExcluse, CHEIE_TRIMITERI } from '@/lib/pms5sd'
+import { allocation, rates, cerere, plusZile, apartamenteActive, RATE_PLANS, CHEIE_EXCLUSE, parseExcluse, CHEIE_TRIMITERI } from '@/lib/pms5sd'
 
 // Trimiterea spre 5starDesk (set_disp → set_prices → set_restrictions), DOAR pe server: tokenul (FIVESTAR_PMS_TOKEN) nu
 // ajunge în browser, datele se calculează din bază. Folosită de „Trimite test” (un apartament, Update 322) și de
@@ -67,7 +67,7 @@ export async function trimiteLa5sd(o: { aptId: string | null; ce: Ce; token: str
   const pr = rates(apts, azi, ZILE_5SD, { set, rez, blocari, azi })
   // minimul de nopți pe TOATE zilele (și 1), ca starea de pe platforme să fie complet definită de noi
   const reguli: Record<string, Record<string, Record<string, { MinStay: number }>>> = {}
-  for (const ap of apts) { const ta = tarifEfectiv(set, ap.id, ap.pret_standard)?.t; if (ta) reguli[ap.id] = { [RATE_PLAN.RatePlanId]: Object.fromEntries(calculeazaZile({ aptId: ap.id, t: ta, set, rez, blocari, azi, de: azi, zile: ZILE_5SD }).map(z => [z.zi, { MinStay: Math.max(1, z.minNopti) }])) } }
+  for (const ap of apts) { const ta = tarifEfectiv(set, ap.id, ap.pret_standard)?.t; if (ta) { const m = Object.fromEntries(calculeazaZile({ aptId: ap.id, t: ta, set, rez, blocari, azi, de: azi, zile: ZILE_5SD }).map(z => [z.zi, { MinStay: Math.max(1, z.minNopti) }])); reguli[ap.id] = Object.fromEntries(RATE_PLANS.map(p => [p.RatePlanId, m])) } }
 
   const rezultate: Rezultat[] = []
   const zileDisp = Object.values(disp).flatMap(x => Object.values(x)), libere = zileDisp.filter(v => v.AvailableRooms > 0).length
@@ -77,13 +77,13 @@ export async function trimiteLa5sd(o: { aptId: string | null; ce: Ce; token: str
   if (x.ok) {
     if (!cePreturi) rezultate.push({ metoda: 'set_prices', ok: true, status: 'netrimis', detaliu: 'nebifat' })
     else if (pr.some(p => p.Entry.length)) {
-      const v = pr.flatMap(p => p.Entry.map(e => Number(e.Rate)))
+      const v = (p: string) => pr.filter(q => q.RatePlanId === p).flatMap(q => q.Entry.map(e => Number(e.Rate))), vb = v('STD'), va = v('ABN')
       x = await post(o.url, cerere('set_prices', o.token, { Rates: pr.filter(p => p.Entry.length) }))
-      rezultate.push({ metoda: 'set_prices', ...x, detaliu: `${pr.filter(p => p.Entry.length).length} ap. · ${Math.min(...v)}–${Math.max(...v)} RON` })
+      rezultate.push({ metoda: 'set_prices', ...x, detaliu: `${new Set(pr.filter(p => p.Entry.length).map(p => p.RoomTypeId)).size} ap. · Booking ${Math.min(...vb)}–${Math.max(...vb)} RON · Airbnb ${va.length ? `${Math.min(...va)}–${Math.max(...va)}` : '-'} RON` })
     } else rezultate.push({ metoda: 'set_prices', ok: true, status: 'netrimis', detaliu: 'fără preț (Setare prețuri / preț standard)' })
     if (!ceRestrictii) rezultate.push({ metoda: 'set_restrictions', ok: true, status: 'netrimis', detaliu: 'nebifat' })
     else if (x.ok && Object.keys(reguli).length) {
-      const zile = Object.values(reguli).flatMap(q => Object.values(Object.values(q)[0])), peste1 = zile.filter(z => z.MinStay > 1).length
+      const zile = Object.values(reguli).flatMap(q => Object.values(q.STD || {})), peste1 = zile.filter(z => z.MinStay > 1).length
       x = await post(o.url, cerere('set_restrictions', o.token, { Rules: reguli }))
       rezultate.push({ metoda: 'set_restrictions', ...x, detaliu: `${Object.keys(reguli).length} ap. · ${peste1} nopți cu minim peste 1` })
     } else if (!x.ok) rezultate.push({ metoda: 'set_restrictions', ok: false, status: 'oprit', detaliu: 'prețurile n-au fost acceptate — nu am trimis minimul de nopți' })
