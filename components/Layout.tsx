@@ -6,6 +6,7 @@ import UpdatesWidget from '@/components/UpdatesWidget'
 import ComutatorTema from '@/components/ComutatorTema'
 import Agent from '@/components/Agent'
 import Observator from '@/components/Observator'
+import Pms5sdAuto from '@/components/Pms5sdAuto'
 import AlertaNealocate from '@/components/AlertaNealocate'
 import { eGazdaGhid } from '@/lib/gazdeGhid'
 import NotificationBell from '@/components/NotificationBell'
@@ -242,6 +243,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       {!isStaff && <AlertaNealocate/>}
       {/* observa tot ce se face in aplicatie (jurnal_activitate) - doar observare */}
       <Observator/>
+      <Pms5sdAuto/>
       <UpdatesWidget/>
       <NotificationBell/>
       {/* loc pentru clopoțelul fix în antetul oricărei pagini (.page-header), pe calculator (Update 323) */}

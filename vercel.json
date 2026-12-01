@@ -5,6 +5,10 @@
       "schedule": "0 3 * * *"
     },
     {
+      "path": "/api/pms-5stardesk/sync?secret=apartpro-cron-2026",
+      "schedule": "30 3 * * *"
+    },
+    {
       "path": "/api/cron-stiri?secret=apartpro-cron-2026",
       "schedule": "0 6 * * *"
     },

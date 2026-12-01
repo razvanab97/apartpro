@@ -31,7 +31,7 @@ function semnaleazaScriere(input: RequestInfo | URL, init: RequestInit | undefin
     url.searchParams.forEach((v, k) => { if (!['select', 'on_conflict', 'columns'].includes(k)) filtru[k] = v.slice(0, 80) })
     const op = metoda === 'DELETE' ? 'stergere' : metoda === 'PATCH' ? 'modificare' : (url.searchParams.get('on_conflict') || /merge-duplicates/.test(String(init?.headers instanceof Headers ? init.headers.get('Prefer') : ((init?.headers as any)?.Prefer || (init?.headers as any)?.prefer || '')))) ? 'salvare' : 'adaugare'
     window.dispatchEvent(new CustomEvent('observator:scriere', { detail: {
-      tabel: m[1], op, ok: status < 400, status, nr: Array.isArray(corp) ? corp.length : 1,
+      tabel: m[1], op, ok: status < 400, status, nr: Array.isArray(corp) ? corp.length : 1, cheie: m[1] === 'setari' && rand && typeof rand.cheie === 'string' ? rand.cheie : undefined,
       campuri: rand && typeof rand === 'object' ? Object.keys(rand).slice(0, 40) : [], valori, filtru,
     } }))
   } catch {}

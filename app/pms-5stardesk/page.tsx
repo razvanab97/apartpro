@@ -24,7 +24,7 @@ const ET: Record<string, [string, string]> = {
 export default function Pms5sdTest() {
   const [stare, setStare] = useState<{ token_configurat: boolean; url_5sd_configurat: boolean; mod?: 'test' | 'real' } | null>(null)
   // din test în real (Update 325): comutatorul modului + aplicarea unei rezervări din jurnal
-  const [modConf, setModConf] = useState(false), [aplic, setAplic] = useState('')
+  const [modConf, setModConf] = useState(false), [aplic, setAplic] = useState(''), [tot, setTot] = useState<'' | 'ruleaza' | string>('')
   const [apts, setApts] = useState<any[]>([]), [rez, setRez] = useState<any[]>([]), [bl, setBl] = useState<any[]>([]), [jur, setJur] = useState<any[]>([])
   const [tarife, setTarife] = useState<SetariTarife | null>(null), [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
   const [excluse, setExcluse] = useState<string[]>([])
@@ -80,6 +80,15 @@ export default function Pms5sdTest() {
     const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_MOD, valoare: m }, { onConflict: 'cheie' })
     if (error) { alert('Nu s-a putut salva: ' + error.message); return }
     setModConf(false); load()
+  }
+  // trimiterea automată de acum, pentru toate apartamentele (Update 327) - aceeași ca după o schimbare, dar cu tot
+  async function trimiteTot() {
+    setTot('ruleaza')
+    try {
+      const r = await fetch('/api/pms-5stardesk/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ce: { disp: true, preturi: true, restrictii: true }, sursa: 'buton' }) }).then(x => x.json())
+      setTot(r.sarit ? r.sarit : r.eroare ? '✕ ' + r.eroare : (r.ok ? '✓ ' : '✕ ') + (r.rezultate || []).map((z: any) => `${z.metoda}: ${z.status}`).join(' · '))
+    } catch (e: any) { setTot('✕ ' + String(e?.message || e)) }
+    load()
   }
   async function aplicaDinJurnal(j: any) {
     const k = j.la + j.r.reservationId; if (aplic) return
@@ -177,7 +186,7 @@ export default function Pms5sdTest() {
 
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-            <div><div style={h2}>2 · Disponibilitate (set_disp) — previzualizare, NU se trimite</div>
+            <div><div style={h2}>2 · Disponibilitate (set_disp) — {stare?.mod === 'real' ? 'ce pleacă automat spre 5starDesk' : 'previzualizare, NU se trimite'}</div>
               <div style={sub}>Calculată din rezervările din apartpro + blocările proprietarilor: verde = liber (1), roșu = ocupat (0). Pe 365 de zile.</div></div>
             <div style={{ display: 'flex', gap: 6 }}>
               {[14, 30, 60].map(z => <button key={z} style={{ ...btn, ...(zile === z ? { borderColor: C.acc, color: C.acc } : {}) }} onClick={() => setZile(z)}>{z} zile</button>)}
@@ -197,7 +206,7 @@ export default function Pms5sdTest() {
 
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>3 · Prețuri (set_prices) — previzualizare, NU se trimite</div>
+            <div><div style={h2}>3 · Prețuri (set_prices) — {stare?.mod === 'real' ? 'ce pleacă automat spre 5starDesk' : 'previzualizare, NU se trimite'}</div>
               <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a>: prețul de listă pentru {tarife ? ({ booking: 'Booking', airbnb: 'Airbnb', site: 'site' } as const)[tarife.trimis5sd] : 'Booking'}, pe zile, cu strategiile smart și comenzile rapide. Apartamentele fără preț setat pornesc de la prețul standard (Apartamente → Preț RON/n), cu aceleași strategii.</div></div>
             <button style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => copiaza(json(cerere('set_prices', '***', { Rates: pr })), 'pr')}>{copiat === 'pr' ? '✓ Copiat' : 'Copiază JSON'}</button>
           </div>
@@ -209,7 +218,7 @@ export default function Pms5sdTest() {
 
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>3b · Minim de nopți (set_restrictions · MinStay) — previzualizare, NU se trimite</div>
+            <div><div style={h2}>3b · Minim de nopți (set_restrictions · MinStay) — {stare?.mod === 'real' ? 'ce pleacă automat spre 5starDesk' : 'previzualizare, NU se trimite'}</div>
               <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a> (minimul pe apartament, „Calendar deschis tot anul”, zilele cu cerere mare, regula golurilor). Se trimit doar zilele cu minim peste 1 noapte.</div></div>
             <button data-pms-copiaza-restr style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => copiaza(json(cerere('set_restrictions', '***', { Rules: rs })), 'rs')}>{copiat === 'rs' ? '✓ Copiat' : 'Copiază JSON'}</button>
           </div>
@@ -223,7 +232,7 @@ export default function Pms5sdTest() {
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div><div style={h2}>4 · Rezervări primite de la 5starDesk</div>
               <div style={sub}>{stare?.mod === 'real'
-                ? <>Mod <b style={{ color: C.ok }}>REAL</b>: fiecare rezervare primită intră singură în apartpro (anulările se aplică și ele). Sincronizarea de noapte o recunoaște după ID și nu o dublează.</>
+                ? <>Mod <b style={{ color: C.ok }}>REAL</b>: fiecare rezervare primită intră singură în apartpro (anulările se aplică și ele). Sincronizarea de noapte o recunoaște după ID și nu o dublează. Spre 5starDesk pleacă singure, pentru toate apartamentele: disponibilitatea la orice rezervare / blocare făcută în apartpro, prețurile și minimul de nopți la orice schimbare în Setare prețuri, plus totul în fiecare noapte la 03:30.</>
                 : <>Mod <b>TEST</b>: rezervările primite NU intră singure în apartpro — fiecare e comparată cu ce există deja; o poți crea cu butonul ei.</>}</div></div>
             <div style={{ display: 'flex', gap: 6, alignSelf: 'flex-start' }}>
               <button style={btn} onClick={load}>↻ Reîncarcă</button>
@@ -231,15 +240,17 @@ export default function Pms5sdTest() {
             </div>
           </div>
           <div data-pms-mod={stare?.mod || 'test'} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '4px 0 10px', padding: '9px 11px', borderRadius: 10, border: `1px solid ${stare?.mod === 'real' ? C.ok + '55' : C.line}`, background: stare?.mod === 'real' ? C.ok + '12' : 'transparent' }}>
-            <span style={{ fontSize: 12.5, color: C.text }}>{stare?.mod === 'real' ? '✅ Rezervările de la 5starDesk intră automat în apartpro' : '🧪 Rezervările de la 5starDesk rămân doar aici (test)'}</span>
+            <span style={{ fontSize: 12.5, color: C.text }}>{stare?.mod === 'real' ? '✅ REAL: rezervările intră automat, disponibilitatea și prețurile pleacă automat' : '🧪 Rezervările de la 5starDesk rămân doar aici (test)'}</span>
+            {stare?.mod === 'real' && !modConf && <button data-trimite-tot disabled={tot === 'ruleaza'} style={{ ...btn, marginLeft: 'auto' }} onClick={trimiteTot}>{tot === 'ruleaza' ? 'Se trimite…' : '🚀 Trimite acum tot spre 5starDesk'}</button>}
             {!modConf
-              ? <button data-mod-schimba style={{ ...btn, marginLeft: 'auto', color: stare?.mod === 'real' ? C.dim : C.ok, borderColor: stare?.mod === 'real' ? C.line : C.ok + '66' }} onClick={() => setModConf(true)}>{stare?.mod === 'real' ? 'Înapoi la test' : 'Trec pe REAL…'}</button>
+              ? <button data-mod-schimba style={{ ...btn, marginLeft: stare?.mod === 'real' ? 0 : 'auto', color: stare?.mod === 'real' ? C.dim : C.ok, borderColor: stare?.mod === 'real' ? C.line : C.ok + '66' }} onClick={() => setModConf(true)}>{stare?.mod === 'real' ? 'Înapoi la test' : 'Trec pe REAL…'}</button>
               : <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' }}>
-                  <span style={{ fontSize: 11.5, color: C.warn }}>{stare?.mod === 'real' ? 'Rezervările noi vor rămâne doar în jurnal.' : 'De acum, fiecare rezervare primită se creează/anulează singură în apartpro. Sigur?'}</span>
+                  <span style={{ fontSize: 11.5, color: C.warn }}>{stare?.mod === 'real' ? 'Rezervările noi vor rămâne doar în jurnal și nu mai trimit nimic automat spre 5starDesk.' : 'De acum, rezervările primite intră singure în apartpro, iar disponibilitatea, prețurile și minimul de nopți pleacă singure spre 5starDesk pentru toate apartamentele. Sigur?'}</span>
                   <button data-mod-da style={{ ...btn, color: stare?.mod === 'real' ? C.text : C.ok, borderColor: C.ok + '66' }} onClick={() => schimbaMod(stare?.mod === 'real' ? 'test' : 'real')}>Da</button>
                   <button style={btn} onClick={() => setModConf(false)}>Nu</button>
                 </span>}
           </div>
+          {tot && tot !== 'ruleaza' && <div data-trimite-tot-rez style={{ fontSize: 12, margin: '-4px 0 10px', color: tot.startsWith('✓') ? C.ok : tot.startsWith('✕') ? C.err : C.dim }}>{tot}</div>}
           <div data-pms-jurnal style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {incarcat && !jur.length && <div style={{ fontSize: 12.5, color: C.dim }}>Nimic primit încă. După activare, aici apar apelurile GetRooms și rezervările.</div>}
             {jur.map((j, i) => {
