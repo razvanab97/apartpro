@@ -339,15 +339,16 @@ export default function DashboardPage() {
       if(q&&['dim','mul','rec','sos','prop','numere'].includes(q)){ deschideMesaje(q as FilaMesaje); window.history.replaceState(null,'','/') }
     }catch{}
   },[])
-  // Rezervari din azi + urmatoarele 3 zile FARA telefon (cerut direct: sa le completam din timp,
-  // nu in ziua sosirii) - fila "Numere lipsa"
+  // Rezervari din azi + urmatoarele 30 de zile FARA telefon (cerut direct: sa le completam din timp, nu in ziua sosirii;
+  // Update 333: „avem încă o rezervare la GS08 unde nu apare la numere lipsă” - era la 10 zile, fereastra era de 3 zile,
+  // iar telefonul gol salvat ca text '' nu era prins) - fila "Numere lipsa"; emailul / codul platformei vin din 5starDesk
   const [numereLipsa,setNumereLipsa]=useState<NumarLipsa[]>([])
   async function loadNumereLipsa(){
-    const azi=new Date(); const pana=new Date(); pana.setDate(pana.getDate()+3)
+    const azi=new Date(); const pana=new Date(); pana.setDate(pana.getDate()+30)
     const f=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    const {data}=await supabase.from('rezervari').select('id,nume_client,data_checkin,data_checkout,canal,camera_semnalata,cod_rezervare_platforma,apartament:apartamente(nota,nume)')
-      .is('telefon_client',null).neq('status_rezervare','anulata').gte('data_checkin',f(azi)).lte('data_checkin',f(pana)).order('data_checkin')
-    setNumereLipsa((data||[]).filter((r:any)=>r.camera_semnalata!=='NEALOCAT').map((r:any)=>({id:r.id,nume_client:r.nume_client,data_checkin:r.data_checkin,data_checkout:r.data_checkout,canal:r.canal,nota:r.apartament?.nota,apt:r.apartament?.nume,cod:r.cod_rezervare_platforma||undefined})))
+    const {data}=await supabase.from('rezervari').select('id,nume_client,data_checkin,data_checkout,canal,camera_semnalata,cod_rezervare_platforma,email_client,apartament:apartamente(nota,nume)')
+      .or('telefon_client.is.null,telefon_client.eq.').neq('status_rezervare','anulata').gte('data_checkin',f(azi)).lte('data_checkin',f(pana)).order('data_checkin')
+    setNumereLipsa((data||[]).filter((r:any)=>r.camera_semnalata!=='NEALOCAT').map((r:any)=>({id:r.id,nume_client:r.nume_client,data_checkin:r.data_checkin,data_checkout:r.data_checkout,canal:r.canal,nota:r.apartament?.nota,apt:r.apartament?.nume,cod:r.cod_rezervare_platforma||undefined,email:r.email_client||undefined})))
   }
   useEffect(()=>{ loadNumereLipsa() },[])
   async function salveazaNumarRezervare(rezId:string,tel:string){

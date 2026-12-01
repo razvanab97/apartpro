@@ -12,7 +12,7 @@ export type MesajRand = {
   // starea curateniei azi la apartament (Sosiri): gata -> mesajul urca primul, in ordinea orei la care s-a terminat
   curatenie?: { status: string; ora?: string | null; din?: string }   // din = curatata intr-o zi anterioara (dd.mm)
 }
-export type NumarLipsa = { id: string; nume_client: string; data_checkin: string; data_checkout: string; canal: string; nota?: string; apt?: string; cod?: string }
+export type NumarLipsa = { id: string; nume_client: string; data_checkin: string; data_checkout: string; canal: string; nota?: string; apt?: string; cod?: string; email?: string }
 export type FilaMesaje = 'dim' | 'mul' | 'rec' | 'sos' | 'prop' | 'numere'
 
 const FILE: { k: FilaMesaje; t: string }[] = [
@@ -248,7 +248,7 @@ export default function MesajePeRand(p: {
           {fila === 'numere' ? (
             <>
               <div style={{ fontSize: 12, color: 'rgba(159,215,255,0.55)', lineHeight: 1.5 }}>
-                Rezervări din azi și următoarele 3 zile fără număr de telefon (Booking nu le-a trimis). Ia-le din chat-ul platformei acum, ca în ziua sosirii mesajele să fie gata. Numărul se salvează în rezervare.
+                Rezervări din azi și următoarele 30 de zile fără număr de telefon (platforma nu l-a trimis), cele mai apropiate primele. Ia-l din chat-ul platformei (copiază numele / codul rezervării) sau scrie-i oaspetelui pe emailul primit de la 5starDesk. Numărul se salvează în rezervare.
               </div>
               {numereRamase.length === 0 && <div style={{ textAlign: 'center', padding: '30px 0', color: '#4ADE80', fontWeight: 700 }}>Toate rezervările din următoarele zile au telefon ✓</div>}
               {numereRamase.map(n => {
@@ -266,10 +266,11 @@ export default function MesajePeRand(p: {
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 800, fontSize: 14, color: '#E8F4FF' }}>{n.nume_client}</div>
-                        <div style={{ fontSize: 11.5, color: 'rgba(159,215,255,0.5)' }}>sosește {fmtZi(n.data_checkin)} · {n.canal}{n.cod ? ` · ${n.cod}` : ''}</div>
+                        <div style={{ fontSize: 11.5, color: 'rgba(159,215,255,0.5)' }}>sosește {fmtZi(n.data_checkin)}{(() => { const z = Math.round((Date.parse(n.data_checkin + 'T12:00:00') - Date.parse(new Date().toLocaleDateString('sv-SE') + 'T12:00:00')) / 864e5); return <b data-zile-pana style={{ color: z <= 1 ? '#F87171' : z <= 3 ? '#FBBF24' : 'rgba(159,215,255,0.65)' }}> · {z <= 0 ? 'azi' : z === 1 ? 'mâine' : `în ${z} zile`}</b> })()} · {n.canal}{n.cod ? ` · ${n.cod}` : ''}</div>
+                        {n.email && <div data-email-oaspete style={{ fontSize: 11, color: 'rgba(159,215,255,0.45)', overflowWrap: 'anywhere' }}>✉ {n.email}</div>}
                       </div>
                       <div style={{ display: 'flex', gap: 5, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        {[['nume', 'Copiază numele', n.nume_client], ...(n.cod ? [['cod', 'Copiază codul', n.cod]] : [])].map(([t, l, v]) => { const k = n.id + t, ok = copiatNr === k
+                        {[['nume', 'Copiază numele', n.nume_client], ...(n.cod ? [['cod', 'Copiază codul', n.cod]] : []), ...(n.email ? [['email', 'Copiază emailul', n.email]] : [])].map(([t, l, v]) => { const k = n.id + t, ok = copiatNr === k
                           return <button key={t} data-copiaza-nr={t} onClick={() => copiazaNr(k, String(v || ''))} style={{ border: `1px solid ${ok ? 'rgba(74,222,128,0.5)' : 'rgba(159,215,255,0.25)'}`, background: ok ? 'rgba(74,222,128,0.12)' : 'rgba(77,163,255,0.08)', color: ok ? '#4ADE80' : '#9FD7FF', borderRadius: 8, padding: '5px 9px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>{ok ? '✓ Copiat' : `⧉ ${l}`}</button> })}
                       </div>
                     </div>
