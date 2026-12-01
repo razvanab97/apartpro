@@ -17,7 +17,7 @@ export type SetareCanal = { comision: number; reducere: number }
 export type TarifApt = { pret: number; minim?: number | null; minNopti?: number | null; costLunar?: number | null }
 // o ajustare pe o perioadă: perioadă specială (sărbători, evenimente) sau comandă rapidă
 // tip: procent (+/-%), suma (+/- lei la net), fix (prețul net devine exact valoarea)
-export type Ajustare = { id: string; nume: string; de_la: string; pana_la: string; apt: string; tip: 'procent' | 'suma' | 'fix'; valoare: number; minNopti?: number | null; sursa?: 'perioada' | 'comanda' | 'manual'; creat_la?: string }
+export type Ajustare = { id: string; nume: string; de_la: string; pana_la: string; apt: string; tip: 'procent' | 'suma' | 'fix' | 'baza'; valoare: number; minNopti?: number | null; sursa?: 'perioada' | 'comanda' | 'manual'; creat_la?: string }
 // Update 312 (cerut direct: „preț crescător de duminică până sâmbătă, cu vineri și sâmbătă mai ridicate; prețurile pe întreg
 // anul, cu 10% mai mare și minim 2 nopți pentru lunile 3-7 anul viitor, iar cu cât trece o lună regula trece la 4-8, ca să avem
 // mereu deschis, dar cu prețuri și rezervări cu sens, să nu ne blocheze o singură zi; zile pe an în Iași cu cerere mai mare”):
@@ -65,7 +65,7 @@ export function parseTarife(v: string | null | undefined): SetariTarife {
   return {
     canale: { booking: canal('booking'), airbnb: canal('airbnb'), site: canal('site') },
     apts: x.apts && typeof x.apts === 'object' ? x.apts : {},
-    ajustari: Array.isArray(x.ajustari) ? x.ajustari.filter((a: any) => a && a.id && a.de_la && a.pana_la && a.apt && ['procent', 'suma', 'fix'].includes(a.tip)) : [],
+    ajustari: Array.isArray(x.ajustari) ? x.ajustari.filter((a: any) => a && a.id && a.de_la && a.pana_la && a.apt && ['procent', 'suma', 'fix', 'baza'].includes(a.tip)) : [],
     smart: { weekend: reg(s.weekend, I.weekend),
       // setari vechi fara zileSapt: regula de weekend devine curba (vineri + sambata cu procentul ei)
       zileSapt: Array.isArray(s.zileSapt?.procente) && s.zileSapt.procente.length === 7
@@ -182,7 +182,11 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
   const out: ZiPret[] = []
   for (let i = 0; i < o.zile; i++) {
     const zi = plusZile(o.de, i), motive: string[] = []
-    let net = baza, minNopti = Math.max(1, Number(t.minNopti) || 1)
+    // Update 330: „preț de bază” pe o perioadă (ex. VM07 decembrie - februarie 250 pe Booking) - înlocuiește baza
+    // apartamentului, iar strategiile smart și restul ajustărilor se aplică peste el; valoarea e prețul pe canalul trimis
+    const bz = ajustariPentru(set.ajustari, aptId, zi).filter(a => a.tip === 'baza' && a.sursa !== 'manual').pop()
+    const bazaZi = bz && bz.valoare > 0 ? netPentruLista(bz.valoare, set.canale[set.trimis5sd]) : baza
+    let net = bazaZi, minNopti = Math.max(1, Number(t.minNopti) || 1)
     if (sm.zileSapt.activ) { const pz = sm.zileSapt.procente[ziSapt(zi)] || 0; if (pz) { net *= 1 + pz / 100; motive.push(`${ZILE_SAPT[ziSapt(zi)]} ${pz > 0 ? '+' : ''}${pz}%`) } }
     if (sm.departe.activ && zi >= fDep[0] && zi <= fDep[1]) {
       if (sm.departe.procent) { net *= 1 + sm.departe.procent / 100; motive.push(`Rezervare din timp (${zz(fDep[0])} – ${zz(fDep[1])}) +${sm.departe.procent}%`) }
@@ -198,7 +202,7 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
     // perioade speciale și comenzi rapide: întâi prețul fix (cel mai nou), apoi procentele și sumele, în ordinea adăugării
     // prețul pus de mână în grilă (Update 321) e FINAL: nu se mai aplică nimic peste el (vezi la final)
     const ajToate = ajustariPentru(set.ajustari, aptId, zi), man = ajToate.filter(a => a.sursa === 'manual' && a.apt === aptId).pop()
-    const aj = ajToate.filter(a => a.sursa !== 'manual')
+    const aj = ajToate.filter(a => a.sursa !== 'manual' && a.tip !== 'baza')
     const fix = aj.filter(a => a.tip === 'fix').pop()
     if (fix) { net = fix.valoare; motive.push(`${fix.nume}: ${fix.valoare} lei`) }
     for (const a of aj.filter(a => a.tip !== 'fix')) {
@@ -206,6 +210,7 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
       motive.push(`${a.nume}: ${a.valoare > 0 ? '+' : ''}${a.valoare}${a.tip === 'procent' ? '%' : ' lei'}`)
     }
     for (const a of aj) if (Number(a.minNopti) > 0) minNopti = Math.max(minNopti, Number(a.minNopti))
+    if (bz && Number(bz.minNopti) > 0) minNopti = Math.max(minNopti, Number(bz.minNopti))
     const lib = liber(zi)
     if (lib) {
       // gol între rezervări: nopți libere prinse între o plecare și o sosire
@@ -223,10 +228,10 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
       if (sm.ultimulMinut.activ && sm.ultimulMinut.procent && zileRamase >= 0 && zileRamase < sm.ultimulMinut.zile) { net *= 1 - sm.ultimulMinut.procent / 100; motive.push(`Ultimul minut −${sm.ultimulMinut.procent}%`) }
     }
     net = Math.round(net)
-    if (baza > 0 && min > 0 && net < min && !fix) { net = min; motive.push(`Nu coboară sub minim (${min} lei)`) }
+    if (bazaZi > 0 && min > 0 && net < min && !fix) { net = min; motive.push(`Nu coboară sub minim (${min} lei)`) }
     if (man) { net = Math.round(man.valoare * 100) / 100; motive.length = 0; motive.push(`✏️ Preț pus de mână: ${net} lei`) }
     const b = blocat(zi)
-    out.push({ zi, net: baza > 0 || fix || man ? net : 0, minNopti, stare: ocupat(zi) ? 'ocupat' : b ? 'blocat' : 'liber', motive, motivBlocare: b?.motiv })
+    out.push({ zi, net: bazaZi > 0 || fix || man ? net : 0, minNopti, stare: ocupat(zi) ? 'ocupat' : b ? 'blocat' : 'liber', motive, motivBlocare: b?.motiv })
   }
   return out
 }

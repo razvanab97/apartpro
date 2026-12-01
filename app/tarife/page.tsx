@@ -101,7 +101,7 @@ export default function TarifePage() {
   const stergeAj = (id: string) => salveaza({ ...set, ajustari: set.ajustari.filter(a => a.id !== id) }, 'Șters ✓')
   const ajActive = set.ajustari.filter(a => a.pana_la >= azi && a.sursa !== 'manual').sort((a, b) => a.de_la.localeCompare(b.de_la))
   const numeApt = (id: string) => id === 'toate' ? 'toate locațiile' : (apts.find(a => a.id === id)?.nota || scurt(apts.find(a => a.id === id)?.nume || '?'))
-  const valTxt = (a: Pick<Ajustare, 'tip' | 'valoare'>) => a.tip === 'fix' ? `${a.valoare} lei fix` : `${a.valoare > 0 ? '+' : '−'}${Math.abs(a.valoare)}${a.tip === 'procent' ? '%' : ' lei'}`
+  const valTxt = (a: Pick<Ajustare, 'tip' | 'valoare'>) => a.tip === 'baza' ? `bază ${a.valoare} lei pe ${CANALE.find(c => c.k === set.trimis5sd)?.nume || 'Booking'}` : a.tip === 'fix' ? `${a.valoare} lei fix` : `${a.valoare > 0 ? '+' : '−'}${Math.abs(a.valoare)}${a.tip === 'procent' ? '%' : ' lei'}`
 
   // ── calendarul de preturi
   const aptC = apts.find(a => a.id === aptCal)
@@ -281,7 +281,7 @@ export default function TarifePage() {
         {/* 5 · PERIOADE SPECIALE */}
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>📅 Perioade speciale (o singură dată)</div><div style={sub}>Pentru o perioadă anume (doar anul acesta): un procent, o sumă sau un preț fix, plus minim de nopți.</div></div>
+            <div><div style={h2}>📅 Perioade speciale (o singură dată)</div><div style={sub}>Pentru o perioadă anume: un procent, o sumă, un preț fix sau un <b>preț de bază</b> (ex. VM07 decembrie – februarie 250 lei pe Booking; zilele săptămânii, zilele cu cerere și celelalte strategii se aplică peste el), plus minim de nopți.</div></div>
             {!perForm && <button data-adauga-perioada style={btn} onClick={() => setPerForm({ nume: '', de_la: azi, pana_la: azi, apt: 'toate', tip: 'procent', valoare: 20, minNopti: null, sursa: 'perioada' })}>+ Adaugă perioadă</button>}
           </div>
           {perForm && <div data-perioada-form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, padding: 12, borderRadius: 10, border: '1px solid rgba(167,139,250,0.35)', background: 'rgba(167,139,250,0.05)', marginBottom: 10 }}>
@@ -289,18 +289,18 @@ export default function TarifePage() {
             <label><span style={lbl}>De la (prima noapte)</span><input type="date" value={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, de_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
             <label><span style={lbl}>Până la (ultima noapte)</span><input type="date" value={perForm.pana_la} min={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, pana_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
             <label><span style={lbl}>Apartament</span><select value={perForm.apt} onChange={e => setPerForm(f => f && { ...f, apt: e.target.value })} style={inp}><option value="toate">Toate</option>{apts.map(a => <option key={a.id} value={a.id}>{a.nota} · {scurt(a.nume)}</option>)}</select></label>
-            <label><span style={lbl}>Cum</span><select value={perForm.tip} onChange={e => setPerForm(f => f && { ...f, tip: e.target.value as Ajustare['tip'] })} style={inp}><option value="procent">± procent</option><option value="suma">± lei</option><option value="fix">preț fix (încasat)</option></select></label>
-            <label><span style={lbl}>{perForm.tip === 'fix' ? 'Preț încasat / noapte' : 'Valoare (minus = reducere)'}</span><Num data="per-valoare" v={perForm.valoare} suf={perForm.tip === 'procent' ? '%' : 'lei'} on={n => setPerForm(f => f && { ...f, valoare: n ?? 0 })} /></label>
+            <label><span style={lbl}>Cum</span><select value={perForm.tip} onChange={e => setPerForm(f => f && { ...f, tip: e.target.value as Ajustare['tip'] })} style={inp}><option value="procent">± procent</option><option value="suma">± lei</option><option value="fix">preț fix (încasat)</option><option value="baza">preț de bază (pe {CANALE.find(c => c.k === set.trimis5sd)?.nume || 'Booking'}) + strategii</option></select></label>
+            <label><span style={lbl}>{perForm.tip === 'baza' ? `Preț de bază pe ${CANALE.find(c => c.k === set.trimis5sd)?.nume || 'Booking'} / noapte` : perForm.tip === 'fix' ? 'Preț încasat / noapte' : 'Valoare (minus = reducere)'}</span><Num data="per-valoare" v={perForm.valoare} suf={perForm.tip === 'procent' ? '%' : 'lei'} on={n => setPerForm(f => f && { ...f, valoare: n ?? 0 })} /></label>
             <label><span style={lbl}>Min. nopți (opțional)</span><Num v={perForm.minNopti ?? null} on={n => setPerForm(f => f && { ...f, minNopti: n })} /></label>
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
               <button style={btn} onClick={() => setPerForm(null)}>Renunță</button>
-              <button data-salveaza-perioada disabled={!perForm.nume.trim() || perForm.pana_la < perForm.de_la || (perForm.tip === 'fix' && !(perForm.valoare > 0))} onClick={async () => { if (await salveaza({ ...set, ajustari: [...set.ajustari, { ...perForm, nume: perForm.nume.trim(), id: nou(), creat_la: new Date().toISOString() }] }, 'Perioada a fost adăugată ✓')) setPerForm(null) }}
+              <button data-salveaza-perioada disabled={!perForm.nume.trim() || perForm.pana_la < perForm.de_la || ((perForm.tip === 'fix' || perForm.tip === 'baza') && !(perForm.valoare > 0))} onClick={async () => { if (await salveaza({ ...set, ajustari: [...set.ajustari, { ...perForm, nume: perForm.nume.trim(), id: nou(), creat_la: new Date().toISOString() }] }, 'Perioada a fost adăugată ✓')) setPerForm(null) }}
                 style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#7C3AED,#6D28D9)', color: '#fff', opacity: !perForm.nume.trim() || perForm.pana_la < perForm.de_la ? 0.5 : 1 }}>Salvează perioada</button>
             </div>
           </div>}
-          {!set.ajustari.some(a => a.sursa !== 'comanda' && a.pana_la >= azi) && !perForm && <div style={{ fontSize: 12.5, color: C.faint }}>Nicio perioadă specială. Ajustările din comenzile rapide apar sus, la „Comandă rapidă”.</div>}
+          {!set.ajustari.some(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi) && !perForm && <div style={{ fontSize: 12.5, color: C.faint }}>Nicio perioadă specială. Ajustările din comenzile rapide apar sus, la „Comandă rapidă”.</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {set.ajustari.filter(a => a.sursa !== 'comanda' && a.pana_la >= azi).sort((a, b) => a.de_la.localeCompare(b.de_la)).map(a => <div key={a.id} data-perioada style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: `1px solid ${C.line}`, fontSize: 12.5, flexWrap: 'wrap' }}>
+            {set.ajustari.filter(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi).sort((a, b) => a.de_la.localeCompare(b.de_la)).map(a => <div key={a.id} data-perioada style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: `1px solid ${C.line}`, fontSize: 12.5, flexWrap: 'wrap' }}>
               <b style={{ color: C.text }}>{a.nume}</b><span style={{ color: C.dim }}>{zz(a.de_la)} – {zz(a.pana_la)} · {numeApt(a.apt)}</span>
               <b style={{ color: C.warn, fontFamily: 'monospace' }}>{valTxt(a)}</b>{a.minNopti ? <span style={{ color: C.dim }}>· min {a.minNopti} nopți</span> : null}
               <button onClick={() => stergeAj(a.id)} style={{ ...btn, padding: '3px 9px', marginLeft: 'auto', color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕</button>
