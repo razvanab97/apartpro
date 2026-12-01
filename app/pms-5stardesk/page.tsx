@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, type SetariTarife } from '@/lib/tarife'
-import { roomTypes, allocation, rates, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
+import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
 // trimite (camere, disponibilitate, preturi) si ce am primit de la 5starDesk, comparat cu ce avem deja din sincronizarea actuala.
@@ -49,6 +49,7 @@ export default function Pms5sdTest() {
   const rt = useMemo(() => roomTypes(apts, excluse), [apts, excluse])
   const disp = useMemo(() => allocation(apts, rez, bl, azi, 365, excluse), [apts, rez, bl, azi, excluse])
   const pr = useMemo(() => rates(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined, excluse), [apts, azi, tarife, rez, bl, excluse])
+  const rs = useMemo(() => restrictions(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined, excluse), [apts, azi, tarife, rez, bl, excluse])
   // exclude / include un apartament la 5starDesk (se salveaza imediat; la urmatorul „Preia camere” 5starDesk nu il mai vede)
   async function comutaExclus(id: string) {
     const nou = excluse.includes(id) ? excluse.filter(x => x !== id) : [...excluse, id]
@@ -131,6 +132,18 @@ export default function Pms5sdTest() {
           <div data-pms-preturi style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {active.map(a => { const e = pr.find(x => x.RoomTypeId === a.id)?.Entry || [], azi0 = e.find(x => x.Date === azi)?.Rate, vals = e.map(x => +x.Rate)
               return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tarife?.apts[a.id]?.pret ? null : <span style={{ color: C.dim }}> (standard)</span>}</> : 'fără preț — nu s-ar trimite'}</span> })}
+          </div>
+        </Card>
+
+        <Card style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div><div style={h2}>3b · Minim de nopți (set_restrictions · MinStay) — previzualizare, NU se trimite</div>
+              <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a> (minimul pe apartament, „Calendar deschis tot anul”, zilele cu cerere mare, regula golurilor). Se trimit doar zilele cu minim peste 1 noapte.</div></div>
+            <button data-pms-copiaza-restr style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => copiaza(json(cerere('set_restrictions', '***', { Rules: rs })), 'rs')}>{copiat === 'rs' ? '✓ Copiat' : 'Copiază JSON'}</button>
+          </div>
+          <div data-pms-restrictii style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {active.map(a => { const m = rs[a.id]?.STD || {}, zileR = Object.keys(m).sort(), max = zileR.reduce((x, z) => Math.max(x, m[z].MinStay), 0)
+              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: zileR.length ? C.text : C.dim }}>{scurt(a.nume)}: {zileR.length ? <><b>{zileR.length} zile</b> cu minim {max > 2 ? `2–${max}` : max} nopți <span style={{ color: C.dim }}>· de la {zz(zileR[0])}</span></> : tarife?.apts[a.id]?.pret ? 'fără minim (1 noapte)' : 'fără setări de preț'}</span> })}
           </div>
         </Card>
 

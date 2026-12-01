@@ -63,6 +63,22 @@ export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTa
   }).filter(Boolean) as { RoomTypeId: string; RatePlanId: string; Entry: { Date: string; Rate: string }[] }[]
 }
 
+// Body.Rules pentru set_restrictions (formatul din documentația 5stardesk v1.0, Update 318): camera -> rate plan -> zi -> { MinStay }.
+// Doar MinStay e procesat de 5stardesk. Din „Setare prețuri” (minimul de nopți pe zi, cu regulile smart); trimitem doar
+// zilele cu minim > 1 (fără setări pentru un apartament -> nimic).
+export function restrictions(apts: Apt[], de: string, zile: number, t: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string } | undefined, excluse: string[] = []) {
+  const out: Record<string, Record<string, Record<string, { MinStay: number }>>> = {}
+  if (!t) return out
+  for (const a of apartamenteActive(apts, excluse)) {
+    const ta = t.set.apts[a.id]
+    if (!ta || !(Number(ta.pret) > 0)) continue
+    const m: Record<string, { MinStay: number }> = {}
+    for (const x of calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })) if (x.minNopti > 1) m[x.zi] = { MinStay: x.minNopti }
+    if (Object.keys(m).length) out[a.id] = { [RATE_PLAN.RatePlanId]: m }
+  }
+  return out
+}
+
 export const cerere = (method: 'set_disp' | 'set_prices' | 'set_restrictions', token: string, body: any) => ({ Method: method, Token: token, Body: body })
 
 // rezervarea primita (Method: reservation) -> forma normalizata; null daca lipseste ceva esential
