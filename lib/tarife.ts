@@ -227,7 +227,7 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
       const zileRamase = zileIntre(azi, zi)
       if (sm.ultimulMinut.activ && sm.ultimulMinut.procent && zileRamase >= 0 && zileRamase < sm.ultimulMinut.zile) { net *= 1 - sm.ultimulMinut.procent / 100; motive.push(`Ultimul minut −${sm.ultimulMinut.procent}%`) }
     }
-    net = Math.round(net)
+    net = Math.round(net * 100) / 100   // cu bani (Update 330): rotunjirea la leu întreg dădea 351 pe Booking în loc de 350
     if (bazaZi > 0 && min > 0 && net < min && !fix) { net = min; motive.push(`Nu coboară sub minim (${min} lei)`) }
     if (man) { net = Math.round(man.valoare * 100) / 100; motive.length = 0; motive.push(`✏️ Preț pus de mână: ${net} lei`) }
     const b = blocat(zi)
