@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, type SetariTarife } from '@/lib/tarife'
-import { roomTypes, allocation, rates, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, type Rezervare5sd } from '@/lib/pms5sd'
+import { roomTypes, allocation, rates, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
 // trimite (camere, disponibilitate, preturi) si ce am primit de la 5starDesk, comparat cu ce avem deja din sincronizarea actuala.
@@ -24,27 +24,38 @@ export default function Pms5sdTest() {
   const [stare, setStare] = useState<{ token_configurat: boolean; url_5sd_configurat: boolean } | null>(null)
   const [apts, setApts] = useState<any[]>([]), [rez, setRez] = useState<any[]>([]), [bl, setBl] = useState<any[]>([]), [jur, setJur] = useState<any[]>([])
   const [tarife, setTarife] = useState<SetariTarife | null>(null), [zile, setZile] = useState(30), [copiat, setCopiat] = useState(''), [incarcat, setIncarcat] = useState(false)
+  const [excluse, setExcluse] = useState<string[]>([])
   const azi = aziRo()
 
   async function load() {
-    const [s, a, r, b, j, tf] = await Promise.all([
+    const [s, a, r, b, j, tf, ex] = await Promise.all([
       fetch('/api/pms-5stardesk', { cache: 'no-store' }).then(x => x.json()).catch(() => null),
       supabase.from('apartamente').select('id,nume,status,pret_standard,capacitate_max').order('nume'),
       supabase.from('rezervari').select('id,apartament_id,data_checkin,data_checkout,status_rezervare,camera_semnalata,observatii,nume_client').gte('data_checkout', plusZile(azi, -120)),
       supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_JURNAL).maybeSingle(),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_TARIFE).maybeSingle(),
+      supabase.from('setari').select('valoare').eq('cheie', CHEIE_EXCLUSE).maybeSingle(),
     ])
+    setExcluse(parseExcluse(ex.data?.valoare))
     setStare(s); setApts(a.data || []); setRez(r.data || []); setBl(blocariDinSetari(b.data) as any)  // blocari proprietari + mentenante active
     try { const v = JSON.parse(j.data?.valoare || '[]'); setJur(Array.isArray(v) ? v : []) } catch { setJur([]) }
     setTarife(parseTarife(tf.data?.valoare)); setIncarcat(true)
   }
   useEffect(() => { load() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const active = useMemo(() => apartamenteActive(apts), [apts])
-  const rt = useMemo(() => roomTypes(apts), [apts])
-  const disp = useMemo(() => allocation(apts, rez, bl, azi, 365), [apts, rez, bl, azi])
-  const pr = useMemo(() => rates(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined), [apts, azi, tarife, rez, bl])
+  const toateActive = useMemo(() => apartamenteActive(apts), [apts])
+  const active = useMemo(() => apartamenteActive(apts, excluse), [apts, excluse])
+  const rt = useMemo(() => roomTypes(apts, excluse), [apts, excluse])
+  const disp = useMemo(() => allocation(apts, rez, bl, azi, 365, excluse), [apts, rez, bl, azi, excluse])
+  const pr = useMemo(() => rates(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined, excluse), [apts, azi, tarife, rez, bl, excluse])
+  // exclude / include un apartament la 5starDesk (se salveaza imediat; la urmatorul „Preia camere” 5starDesk nu il mai vede)
+  async function comutaExclus(id: string) {
+    const nou = excluse.includes(id) ? excluse.filter(x => x !== id) : [...excluse, id]
+    const vechi = excluse; setExcluse(nou)
+    const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_EXCLUSE, valoare: JSON.stringify(nou) }, { onConflict: 'cheie' })
+    if (error) { setExcluse(vechi); alert('Nu s-a salvat: ' + error.message) }
+  }
   const copiaza = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopiat(k); setTimeout(() => setCopiat(''), 1600) } catch {} }
   const json = (o: any) => JSON.stringify(o, null, 2)
   async function golesteJurnal() { await supabase.from('setari').upsert({ cheie: CHEIE_JURNAL, valoare: '[]' }, { onConflict: 'cheie' }); load() }
@@ -80,14 +91,15 @@ export default function Pms5sdTest() {
 
         <Card style={{ padding: 16 }}>
           <div style={h2}>1 · Camere (GetRooms) — ce vede 5starDesk la mapare</div>
-          <div style={sub}>Fiecare apartament activ = o cameră cu un singur plan tarifar „Standard”. Id-ul e id-ul apartamentului din apartpro.</div>
+          <div style={sub}>Fiecare apartament activ = o cameră cu un singur plan tarifar „Standard”. Id-ul e id-ul apartamentului din apartpro. „Exclude” scoate apartamentul de la 5starDesk (mapare, disponibilitate, prețuri).</div>
           <div style={{ overflowX: 'auto' }}>
             <table data-pms-camere style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-              <thead><tr style={{ color: C.dim, textAlign: 'left' }}><th style={{ padding: 6 }}>Apartament</th><th style={{ padding: 6 }}>Id (RoomTypeId)</th><th style={{ padding: 6 }}>Plan</th><th style={{ padding: 6 }}>Pers. max</th></tr></thead>
-              <tbody>{rt.map(r => <tr key={r.Id} style={{ borderTop: `1px solid ${C.line}`, color: C.text }}><td style={{ padding: 6, fontWeight: 600 }}>{r.Name}</td><td style={{ padding: 6, fontFamily: 'monospace', fontSize: 11, color: C.dim }}>{r.Id}</td><td style={{ padding: 6 }}>STD · Standard</td><td style={{ padding: 6 }}>{(r as any).GuestMax || '—'}</td></tr>)}</tbody>
+              <thead><tr style={{ color: C.dim, textAlign: 'left' }}><th style={{ padding: 6 }}>Apartament</th><th style={{ padding: 6 }}>Id (RoomTypeId)</th><th style={{ padding: 6 }}>Plan</th><th style={{ padding: 6 }}>Pers. max</th><th style={{ padding: 6 }}>La 5starDesk</th></tr></thead>
+              <tbody>{toateActive.map(a => { const ex = excluse.includes(a.id); return <tr key={a.id} data-pms-camera={scurt(a.nume)} data-exclus={ex ? 'da' : 'nu'} style={{ borderTop: `1px solid ${C.line}`, color: ex ? C.dim : C.text, opacity: ex ? 0.6 : 1 }}><td style={{ padding: 6, fontWeight: 600, textDecoration: ex ? 'line-through' : undefined }}>{scurt(a.nume)}</td><td style={{ padding: 6, fontFamily: 'monospace', fontSize: 11, color: C.dim }}>{a.id}</td><td style={{ padding: 6 }}>{ex ? '—' : 'STD · Standard'}</td><td style={{ padding: 6 }}>{a.capacitate_max || '—'}</td>
+                <td style={{ padding: 6 }}><button data-pms-exclude onClick={() => comutaExclus(a.id)} style={{ ...btn, padding: '3px 9px', fontSize: 11.5, color: ex ? C.acc : C.err }}>{ex ? '↺ Include' : '✕ Exclude'}</button></td></tr> })}</tbody>
             </table>
           </div>
-          {incarcat && <div style={{ fontSize: 11.5, color: C.dim, marginTop: 8 }}>{rt.length} apartamente active{apts.length > rt.length ? ` · ${apts.length - rt.length} inactive nu se trimit` : ''}</div>}
+          {incarcat && <div style={{ fontSize: 11.5, color: C.dim, marginTop: 8 }}>{rt.length} apartamente trimise la 5starDesk{excluse.length ? ` · ${toateActive.length - rt.length} excluse` : ''}{apts.length > toateActive.length ? ` · ${apts.length - toateActive.length} inactive nu se trimit` : ''}</div>}
         </Card>
 
         <Card style={{ padding: 16 }}>

@@ -18,20 +18,24 @@ type Blocare = { apt: string; de_la: string; pana_la: string }
 
 export const scurt = (n: string) => String(n || '').replace(/\s*by AB HOMES\s*/i, '').trim()
 export const plusZile = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
-export const apartamenteActive = (apts: Apt[]) => apts.filter(a => !a.status || a.status === 'activ')
+// Update 315 (cerut direct: „pentru mapare să scoatem locațiile următoare, să nu le mai trimită sistemul spre mapare”):
+// apartamente excluse de la 5starDesk (setari „pms5sd_excluse” = lista de id-uri) - nu apar la GetRooms, disponibilitate, prețuri
+export const CHEIE_EXCLUSE = 'pms5sd_excluse'
+export const parseExcluse = (v: any): string[] => { try { const x = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(x) ? x.map(String) : [] } catch { return [] } }
+export const apartamenteActive = (apts: Apt[], excluse: string[] = []) => apts.filter(a => (!a.status || a.status === 'activ') && !excluse.includes(a.id))
 
 // raspunsul la GetRooms
-export function roomTypes(apts: Apt[]) {
-  return apartamenteActive(apts).map(a => ({ Id: a.id, Name: scurt(a.nume), RatePlans: [RATE_PLAN], ...(a.capacitate_max ? { GuestMax: Number(a.capacitate_max) } : {}) }))
+export function roomTypes(apts: Apt[], excluse: string[] = []) {
+  return apartamenteActive(apts, excluse).map(a => ({ Id: a.id, Name: scurt(a.nume), RatePlans: [RATE_PLAN], ...(a.capacitate_max ? { GuestMax: Number(a.capacitate_max) } : {}) }))
 }
 
 // noaptea `zi` e ocupata? (rezervare: check-in <= zi < check-out; blocare proprietar: de_la <= zi <= pana_la)
 const rezActiva = (r: Rez) => r.status_rezervare !== 'anulata' && r.camera_semnalata !== 'NEALOCAT'
 
 // Body.Allocation pentru set_disp: 1 = liber, 0 = ocupat, pentru `zile` nopti incepand cu `de`
-export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: string, zile: number) {
+export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: string, zile: number, excluse: string[] = []) {
   const out: Record<string, Record<string, { AvailableRooms: number }>> = {}
-  for (const a of apartamenteActive(apts)) {
+  for (const a of apartamenteActive(apts, excluse)) {
     const r = rez.filter(x => x.apartament_id === a.id && rezActiva(x)), b = blocari.filter(x => x.apt === a.id)
     const m: Record<string, { AvailableRooms: number }> = {}
     for (let i = 0; i < zile; i++) {
@@ -47,8 +51,8 @@ export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: stri
 // Body.Rates pentru set_prices, RON/noapte. Cu „Setare prețuri” (lib/tarife, /tarife): prețul de listă al canalului ales
 // pentru 5starDesk (implicit Booking: încasatul dorit + comision + reducere), pe zile, cu strategiile smart. Fără setări
 // pentru un apartament -> prețul standard (ca înainte); fără niciun preț -> nimic.
-export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }) {
-  return apartamenteActive(apts).map(a => {
+export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }, excluse: string[] = []) {
+  return apartamenteActive(apts, excluse).map(a => {
     const ta = t?.set.apts[a.id]
     if (t && ta && Number(ta.pret) > 0) {
       const z = calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })

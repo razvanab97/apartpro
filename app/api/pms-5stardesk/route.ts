@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
-import { roomTypes, citesteRezervare, tokenEgal, CHEIE_JURNAL, MAX_JURNAL } from '@/lib/pms5sd'
+import { roomTypes, citesteRezervare, tokenEgal, CHEIE_JURNAL, MAX_JURNAL, CHEIE_EXCLUSE, parseExcluse } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - endpoint-ul nostru (URL-ul dat la 5starDesk la activare), MOD TEST - vezi lib/pms5sd.ts.
 // 5starDesk -> noi: { action: 'GetRooms' } si { Method: 'reservation', Body: {...} }, cu „Authorization: Bearer <token>”.
@@ -36,9 +36,10 @@ export async function POST(req: NextRequest) {
 
   const actiune = String(body.action || body.Method || '')
   if (/^getrooms$/i.test(actiune)) {
-    const { data } = await supabase.from('apartamente').select('id,nume,status,capacitate_max').order('nume')
-    const rt = roomTypes((data || []) as any[])
-    try { await jurnal({ tip: 'GetRooms', detaliu: `${rt.length} apartamente trimise`, hotel_id: String(body.hotel_id || '') }) } catch {}
+    const [{ data }, ex] = await Promise.all([supabase.from('apartamente').select('id,nume,status,capacitate_max').order('nume'), supabase.from('setari').select('valoare').eq('cheie', CHEIE_EXCLUSE).maybeSingle()])
+    const excluse = parseExcluse(ex.data?.valoare)
+    const rt = roomTypes((data || []) as any[], excluse)
+    try { await jurnal({ tip: 'GetRooms', detaliu: `${rt.length} apartamente trimise${excluse.length ? ` (${excluse.length} excluse)` : ''}`, hotel_id: String(body.hotel_id || '') }) } catch {}
     return NextResponse.json({ status: 'OK', body: { RoomTypes: rt } }, { headers: fara })
   }
   if (/^reservation$/i.test(actiune)) {
