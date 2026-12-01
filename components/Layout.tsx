@@ -52,7 +52,9 @@ const groups = [
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div style={{
+    // className: pe calculator lasă loc în dreapta pentru clopoțelul fix (top 16, right 16, 38 px) - butoanele din antet nu
+    // mai intră sub el (Update 323, raportat direct: „PMS Connect (test)” tăiat de clopoțel); pe telefon clopoțelul e în bara de sus
+    <div className="page-header" style={{
       padding: '12px 16px', borderBottom: '1px solid rgba(159,215,255,0.08)',
       background: 'rgba(11,18,32,0.6)', backdropFilter: 'blur(20px)',
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -242,6 +244,8 @@ export default function Layout({ children }: { children: ReactNode }) {
       <Observator/>
       <UpdatesWidget/>
       <NotificationBell/>
+      {/* loc pentru clopoțelul fix în antetul oricărei pagini (.page-header), pe calculator (Update 323) */}
+      <style>{`@media (min-width: 769px) { .page-header { padding-right: 68px !important; min-height: 62px; box-sizing: border-box; } }`}</style>
       <PriceCalc/>
       <ScanCopyPopup/>
 

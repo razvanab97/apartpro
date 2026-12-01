@@ -1023,7 +1023,7 @@ export default function DashboardPage() {
         }
       `}</style>
       {/* TOP BAR */}
-      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8,padding:'9px 20px',background:'rgba(14,27,43,0.65)',backdropFilter:'blur(24px)',WebkitBackdropFilter:'blur(24px)',borderBottom:'1px solid rgba(159,215,255,0.08)',flexShrink:0}}>
+      <div className="page-header" style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8,padding:'9px 20px',background:'rgba(14,27,43,0.65)',backdropFilter:'blur(24px)',WebkitBackdropFilter:'blur(24px)',borderBottom:'1px solid rgba(159,215,255,0.08)',flexShrink:0}}>
         <div style={{display:'flex',alignItems:'center',gap:20,minWidth:0}}>
           <span style={{fontSize:12,fontWeight:600,color:'#FFFFFF',letterSpacing:-0.2,flexShrink:0}}>Dashboard</span>
           <span className="dash-topbar-date" style={{fontSize:12,color:'rgba(159,215,255,0.4)',fontFamily:'monospace',whiteSpace:'nowrap'}}>{format(now,'EEE dd MMM yyyy · HH:mm',{locale:ro})}</span>

@@ -109,14 +109,21 @@ export default function Pms5sdTest() {
           {!stare?.url_5sd_configurat ? <div data-trimite-lipsa style={{ fontSize: 12.5, color: C.warn }}>Lipsește FIVESTAR_PMS_URL în Vercel (https://www.5stardesk.ro/pms/cm/iau_pms_extern.php), apoi Redeploy.</div> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <select data-trimite-apt value={tAPT} onChange={e => { const id = e.target.value, areT = !!(tarife?.apts[id]?.pret || tarife?.ajustari.some(x => x.sursa === 'manual' && x.apt === id)); setTApt(id); setTConf(false); setTRez(null); setTCe({ disp: true, preturi: areT, restrictii: !!tarife?.apts[id]?.pret }) }} style={{ padding: '7px 10px', borderRadius: 8, background: '#0A1424', color: C.text, border: `1px solid ${C.line}`, fontSize: 13 }}>
+                <select data-trimite-apt value={tAPT} onChange={e => { const id = e.target.value, areT = !!(tarife?.apts[id]?.pret || tarife?.ajustari.some(x => x.sursa === 'manual' && x.apt === id)); setTApt(id); setTConf(false); setTRez(null); setTCe({ disp: true, preturi: areT, restrictii: !!tarife?.apts[id]?.pret }) }} style={{ padding: '7px 10px', borderRadius: 8, background: '#0A1424', color: C.text, border: `1px solid ${C.line}`, fontSize: 13, width: 'auto', minWidth: 220, maxWidth: '100%' }}>
                   <option value="">Alege apartamentul…</option>
                   {active.map(a => <option key={a.id} value={a.id}>{scurt(a.nume)}</option>)}
                 </select>
-                {tAPT && ([['disp', 'Disponibilitate'], ['preturi', 'Prețuri'], ['restrictii', 'Minim de nopți']] as const).map(([k, l]) => (
-                  <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: C.text }}><input data-trimite-ce={k} type="checkbox" checked={tCe[k]} onChange={e => { setTCe(c => ({ ...c, [k]: e.target.checked })); setTConf(false) }} />{l}</label>))}
-                {tAPT && !tConf && (tCe.disp || tCe.preturi || tCe.restrictii) && <button data-trimite-pas1 style={{ ...btn, borderColor: 'rgba(251,191,36,0.5)', color: C.warn }} onClick={() => setTConf(true)}>Trimite test…</button>}
               </div>
+              {/* ce se trimite: comutatoare (Update 323: bifele native erau deformate de stilul global al câmpurilor) */}
+              {tAPT && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: C.dim, marginRight: 2 }}>Ce trimit:</span>
+                {([['disp', 'Disponibilitate'], ['preturi', 'Prețuri'], ['restrictii', 'Minim de nopți']] as const).map(([k, l]) => (
+                  <button key={k} type="button" data-trimite-ce={k} data-pornit={tCe[k] ? 'da' : 'nu'} aria-pressed={tCe[k]} onClick={() => { setTCe(c => ({ ...c, [k]: !c[k] })); setTConf(false) }}
+                    style={{ ...btn, padding: '5px 11px', display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: tCe[k] ? 'rgba(74,222,128,0.55)' : C.line, background: tCe[k] ? 'rgba(74,222,128,0.12)' : 'transparent', color: tCe[k] ? C.ok : C.dim }}>
+                    <span style={{ width: 14, height: 14, borderRadius: 4, border: `1.5px solid ${tCe[k] ? C.ok : C.dim}`, background: tCe[k] ? C.ok : 'transparent', color: '#04210F', fontSize: 10, lineHeight: '12px', textAlign: 'center', fontWeight: 900 }}>{tCe[k] ? '✓' : ''}</span>{l}
+                  </button>))}
+                {tAPT && !tConf && (tCe.disp || tCe.preturi || tCe.restrictii) && <button data-trimite-pas1 style={{ ...btn, borderColor: 'rgba(251,191,36,0.5)', color: C.warn }} onClick={() => setTConf(true)}>Trimite test…</button>}
+              </div>}
               {tAPT && tConf && (() => { const a = active.find(x => x.id === tAPT), m = disp[tAPT] || {}, lib = Object.values(m).filter(v => v.AvailableRooms > 0).length, e = pr.find(x => x.RoomTypeId === tAPT)?.Entry || []
                 return <div data-trimite-confirmare style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <b>Trimit la 5starDesk pentru {a ? scurt(a.nume) : '?'}:</b>
