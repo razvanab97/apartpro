@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import {
-  CHEIE_TARIFE, CANALE, IMPLICIT, COMENZI_RAPIDE, parseTarife, pretLista, prag, recomandat, minimEfectiv, calculeazaZile,
+  CHEIE_TARIFE, CANALE, IMPLICIT, COMENZI_RAPIDE, parseTarife, tarifEfectiv, pretLista, prag, recomandat, minimEfectiv, calculeazaZile,
   parseazaComanda, plusZile, zz, ziSapt, fereastraDeparte, urmatoareaCerere, ZILE_IASI, ZILE_SAPT, type SetariTarife, type TarifApt, type Ajustare, type Canal, type ZiPret, type ZiCerere, setPretManual, pretManual, netPentruLista } from '@/lib/tarife'
 
 // Setare prețuri (vezi lib/tarife.ts). O singură pagină, de sus în jos: comandă rapidă → comisioane platforme → prețul
@@ -87,6 +87,8 @@ export default function TarifePage() {
 
   const setApt = (id: string, p: Partial<TarifApt>) => setSet(s => ({ ...s, apts: { ...s.apts, [id]: { ...(s.apts[id] || { pret: 0 }), ...p } } }))
   const tarif = (a: Apt): TarifApt => { const t = set.apts[a.id] || { pret: 0 }; return { ...t, costLunar: t.costLunar ?? costAuto[a.id] ?? null } }
+  // pentru calcul (calendar, grilă): fără „Vreau să încasez” -> prețul standard ca bază, ca la 5starDesk (Update 324)
+  const tarifCalc = (a: Apt): TarifApt => { const t = tarif(a); return Number(t.pret) > 0 ? t : { ...t, pret: tarifEfectiv(set, a.id, a.pret_standard)?.t.pret || 0 } }
 
   // ── comanda rapida
   const prev = useMemo(() => cmd.trim() ? parseazaComanda(cmd, apts, azi) : null, [cmd, apts, azi])
@@ -103,7 +105,7 @@ export default function TarifePage() {
 
   // ── calendarul de preturi
   const aptC = apts.find(a => a.id === aptCal)
-  const zileCal = useMemo(() => aptC && Number(tarif(aptC).pret) > 0 ? calculeazaZile({ aptId: aptC.id, t: tarif(aptC), set, rez, blocari: bl, azi, de: azi, zile: 365 }) : [],
+  const zileCal = useMemo(() => aptC && Number(tarifCalc(aptC).pret) > 0 ? calculeazaZile({ aptId: aptC.id, t: tarifCalc(aptC), set, rez, blocari: bl, azi, de: azi, zile: 365 }) : [],
     [aptC, set, rez, bl, azi, costAuto])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const fara = Object.values(set.apts).filter(t => Number(t.pret) > 0).length
@@ -319,7 +321,7 @@ export default function TarifePage() {
             const de = plusZile(azi, grDe), zileGr = Array.from({ length: grZile }, (_, i) => plusZile(de, i))
             const canalS = grCanal === 'net' ? null : set.canale[grCanal]
             const afis = (net: number) => canalS ? pretLista(net, canalS) : Math.round(net)
-            const randuri = apts.map(a => ({ a, z: calculeazaZile({ aptId: a.id, t: tarif(a), set, rez, blocari: bl, azi, de, zile: grZile }) }))
+            const randuri = apts.map(a => ({ a, z: calculeazaZile({ aptId: a.id, t: tarifCalc(a), set, rez, blocari: bl, azi, de, zile: grZile }) }))
             const salveazaCel = async (a: Apt, zi: string, txt: string) => {
               setGrEdit(null)
               const v = txt.trim() === '' ? null : Number(txt.replace(',', '.'))
@@ -403,7 +405,7 @@ export default function TarifePage() {
             {ziSel && <div data-zi-detalii style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(123,200,255,0.3)', background: 'rgba(77,163,255,0.06)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 4 }}>
               <b>{new Date(ziSel.zi + 'T12:00:00').toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' })} — {ziSel.stare === 'ocupat' ? 'ocupat (are rezervare)' : ziSel.stare === 'blocat' ? `blocat: ${ziSel.motivBlocare || ''}` : 'liber'}</b>
               <span>Încasat: <b>{lei(ziSel.net)}</b> · {CANALE.map(({ k, nume }) => `${nume}: ${pretLista(ziSel.net, set.canale[k])}`).join(' · ')} · min. {ziSel.minNopti} {ziSel.minNopti === 1 ? 'noapte' : 'nopți'}</span>
-              <span style={{ color: C.dim }}>{ziSel.motive.length ? ziSel.motive.join(' · ') : `Prețul de bază (${lei(Number(tarif(aptC!).pret))}), fără ajustări`}</span>
+              <span style={{ color: C.dim }}>{ziSel.motive.length ? ziSel.motive.join(' · ') : `Prețul de bază (${lei(Number(tarifCalc(aptC!).pret))}), fără ajustări`}</span>
               {ziSel.stare === 'blocat' && <a href="/calendar" style={{ color: C.acc, fontSize: 12 }}>Vezi / eliberează în Calendar →</a>}
             </div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: C.faint, marginTop: 8 }}>

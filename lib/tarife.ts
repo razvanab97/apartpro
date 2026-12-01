@@ -138,6 +138,16 @@ export function netPentruLista(lista: number, s: SetareCanal) {
 export function prag(costLunar: number, ocupareTinta: number) { return costLunar > 0 && ocupareTinta > 0 ? Math.ceil(costLunar / (30 * ocupareTinta / 100)) : 0 }
 export function recomandat(costLunar: number, sm: Smart) { const p = prag(costLunar, sm.ocupareTinta); return p ? Math.ceil(p * (1 + sm.profit / 100) / 5) * 5 : 0 }
 // minimul efectiv: cel scris de tine; altfel pragul de acoperire (dacă știm cheltuielile); altfel 70% din preț
+// Update 324: apartament fără „Vreau să încasez” -> prețul standard (Apartamente → Preț RON/n) e luat drept prețul de LISTĂ
+// pe canalul trimis la 5starDesk (azi, duminică, rămâne exact cel standard), iar strategiile smart (zilele săptămânii,
+// „calendar deschis tot anul” cu +% și minim de nopți, zile cu cerere, gol, ultimul minut) se aplică și lui.
+export function tarifEfectiv(set: SetariTarife, aptId: string, pretStandard?: number | null): { t: TarifApt; standard: boolean } | null {
+  const t = set.apts[aptId]
+  if (t && Number(t.pret) > 0) return { t, standard: false }
+  const ps = Number(pretStandard) || 0
+  if (ps > 0) return { t: { ...(t || {}), pret: netPentruLista(ps, set.canale[set.trimis5sd]) }, standard: true }
+  return null
+}
 export function minimEfectiv(t: TarifApt, sm: Smart) { if (Number(t.minim) > 0) return Number(t.minim); const p = prag(Number(t.costLunar) || 0, sm.ocupareTinta); return p || Math.round((Number(t.pret) || 0) * 0.7) }
 
 // ── calculul pe o noapte

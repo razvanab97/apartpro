@@ -6,7 +6,7 @@
 //   „pms5sd_test_rezervari”), comparate cu ce exista deja (adus de sincronizarea actuala); set_disp / set_prices NU se
 //   trimit - doar se calculeaza si se afiseaza (previzualizare).
 
-import { calculeazaZile, pretLista, type SetariTarife } from './tarife'
+import { calculeazaZile, pretLista, tarifEfectiv, type SetariTarife } from './tarife'
 
 export const RATE_PLAN = { RatePlanId: 'STD', RatePlanName: 'Standard' }
 export const CHEIE_JURNAL = 'pms5sd_test_rezervari'
@@ -51,12 +51,12 @@ export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: stri
 
 // Body.Rates pentru set_prices, RON/noapte. Cu „Setare prețuri” (lib/tarife, /tarife): prețul de listă al canalului ales
 // pentru 5starDesk (implicit Booking: încasatul dorit + comision + reducere), pe zile, cu strategiile smart. Fără setări
-// pentru un apartament -> prețul standard (ca înainte); fără niciun preț -> nimic.
+// pentru un apartament -> prețul standard ca bază, cu aceleași strategii (tarifEfectiv, Update 324); fără niciun preț -> nimic.
 export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }, excluse: string[] = []) {
   return apartamenteActive(apts, excluse).map(a => {
-    const ta = t?.set.apts[a.id], areMan = !!t?.set.ajustari.some(x => x.sursa === 'manual' && x.apt === a.id)
-    if (t && ((ta && Number(ta.pret) > 0) || areMan)) {
-      const ta2 = ta || { pret: 0 }
+    const te = t ? tarifEfectiv(t.set, a.id, a.pret_standard) : null, areMan = !!t?.set.ajustari.some(x => x.sursa === 'manual' && x.apt === a.id)
+    if (t && (te || areMan)) {
+      const ta2 = te?.t || { pret: 0 }
       const z = calculeazaZile({ aptId: a.id, t: ta2, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })
       return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: z.filter(x => x.net > 0).map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[t.set.trimis5sd])) })) }
     }
@@ -67,13 +67,13 @@ export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTa
 
 // Body.Rules pentru set_restrictions (formatul din documentația 5stardesk v1.0, Update 318): camera -> rate plan -> zi -> { MinStay }.
 // Doar MinStay e procesat de 5stardesk. Din „Setare prețuri” (minimul de nopți pe zi, cu regulile smart); trimitem doar
-// zilele cu minim > 1 (fără setări pentru un apartament -> nimic).
+// zilele cu minim > 1 (fără preț în Setare prețuri -> din prețul standard, Update 324; fără niciun preț -> nimic).
 export function restrictions(apts: Apt[], de: string, zile: number, t: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string } | undefined, excluse: string[] = []) {
   const out: Record<string, Record<string, Record<string, { MinStay: number }>>> = {}
   if (!t) return out
   for (const a of apartamenteActive(apts, excluse)) {
-    const ta = t.set.apts[a.id]
-    if (!ta || !(Number(ta.pret) > 0)) continue
+    const ta = tarifEfectiv(t.set, a.id, a.pret_standard)?.t
+    if (!ta) continue
     const m: Record<string, { MinStay: number }> = {}
     for (const x of calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })) if (x.minNopti > 1) m[x.zi] = { MinStay: x.minNopti }
     if (Object.keys(m).length) out[a.id] = { [RATE_PLAN.RatePlanId]: m }

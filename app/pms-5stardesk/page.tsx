@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
-import { CHEIE_TARIFE, parseTarife, type SetariTarife } from '@/lib/tarife'
+import { CHEIE_TARIFE, parseTarife, tarifEfectiv, type SetariTarife } from '@/lib/tarife'
 import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, CHEIE_TRIMITERI, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
@@ -54,6 +54,8 @@ export default function Pms5sdTest() {
   const rt = useMemo(() => roomTypes(apts, excluse), [apts, excluse])
   const disp = useMemo(() => allocation(apts, rez, bl, azi, 365, excluse), [apts, rez, bl, azi, excluse])
   const pr = useMemo(() => rates(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined, excluse), [apts, azi, tarife, rez, bl, excluse])
+  // Update 324: fără preț în Setare prețuri -> prețul standard ca bază, cu strategiile smart
+  const tEf = (id: string) => tarife ? tarifEfectiv(tarife, id, apts.find(a => a.id === id)?.pret_standard) : null
   const rs = useMemo(() => restrictions(apts, azi, 365, tarife ? { set: tarife, rez, blocari: bl, azi } : undefined, excluse), [apts, azi, tarife, rez, bl, excluse])
   // exclude / include un apartament la 5starDesk (se salveaza imediat; la urmatorul „Preia camere” 5starDesk nu il mai vede)
   async function comutaExclus(id: string) {
@@ -109,7 +111,7 @@ export default function Pms5sdTest() {
           {!stare?.url_5sd_configurat ? <div data-trimite-lipsa style={{ fontSize: 12.5, color: C.warn }}>Lipsește FIVESTAR_PMS_URL în Vercel (https://www.5stardesk.ro/pms/cm/iau_pms_extern.php), apoi Redeploy.</div> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <select data-trimite-apt value={tAPT} onChange={e => { const id = e.target.value, areT = !!(tarife?.apts[id]?.pret || tarife?.ajustari.some(x => x.sursa === 'manual' && x.apt === id)); setTApt(id); setTConf(false); setTRez(null); setTCe({ disp: true, preturi: areT, restrictii: !!tarife?.apts[id]?.pret }) }} style={{ padding: '7px 10px', borderRadius: 8, background: '#0A1424', color: C.text, border: `1px solid ${C.line}`, fontSize: 13, width: 'auto', minWidth: 220, maxWidth: '100%' }}>
+                <select data-trimite-apt value={tAPT} onChange={e => { const id = e.target.value, areT = !!(tEf(id) || tarife?.ajustari.some(x => x.sursa === 'manual' && x.apt === id)); setTApt(id); setTConf(false); setTRez(null); setTCe({ disp: true, preturi: areT, restrictii: !!tEf(id) }) }} style={{ padding: '7px 10px', borderRadius: 8, background: '#0A1424', color: C.text, border: `1px solid ${C.line}`, fontSize: 13, width: 'auto', minWidth: 220, maxWidth: '100%' }}>
                   <option value="">Alege apartamentul…</option>
                   {active.map(a => <option key={a.id} value={a.id}>{scurt(a.nume)}</option>)}
                 </select>
@@ -128,8 +130,8 @@ export default function Pms5sdTest() {
                 return <div data-trimite-confirmare style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)', fontSize: 12.5, color: C.text, display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <b>Trimit la 5starDesk pentru {a ? scurt(a.nume) : '?'}:</b>
                   <span>• disponibilitate: {tCe.disp ? `${lib} nopți libere / ${365 - lib} ocupate sau blocate (365 de zile)` : 'nu'}</span>
-                  <span>• prețuri: {!tCe.preturi ? 'nu' : e.length ? `${e.length} zile, azi ${e.find(x => x.Date === azi)?.Rate || e[0].Rate} RON${tarife?.apts[tAPT]?.pret ? '' : ' — ⚠ prețul STANDARD, același în fiecare zi (apartamentul nu are Setare prețuri)'}` : 'fără preț — nu se trimit'}</span>
-                  <span>• minim de nopți: {!tCe.restrictii ? 'nu' : tarife?.apts[tAPT]?.pret ? 'pe toate zilele, din Setare prețuri' : 'fără setări — nu se trimite'}</span>
+                  <span>• prețuri: {!tCe.preturi ? 'nu' : e.length ? `${e.length} zile, azi ${e.find(x => x.Date === azi)?.Rate || e[0].Rate} RON${tEf(tAPT)?.standard ? ' — din prețul standard, cu strategiile smart (apartamentul nu are preț în Setare prețuri)' : ''}` : 'fără preț — nu se trimit'}</span>
+                  <span>• minim de nopți: {!tCe.restrictii ? 'nu' : tEf(tAPT) ? 'pe toate zilele, din Setare prețuri' : 'fără preț — nu se trimite'}</span>
                   <span style={{ color: C.warn }}>Apare pe Booking / Airbnb în câteva minute. Sigur trimit?</span>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button data-trimite-da disabled={tRun} onClick={trimiteTest} style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#D97706,#B45309)', color: '#fff', fontWeight: 700 }}>{tRun ? 'Se trimite…' : 'Da, trimite acum'}</button>
@@ -180,12 +182,12 @@ export default function Pms5sdTest() {
         <Card style={{ padding: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div><div style={h2}>3 · Prețuri (set_prices) — previzualizare, NU se trimite</div>
-              <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a>: prețul de listă pentru {tarife ? ({ booking: 'Booking', airbnb: 'Airbnb', site: 'site' } as const)[tarife.trimis5sd] : 'Booking'}, pe zile, cu strategiile smart și comenzile rapide. Apartamentele fără setări folosesc prețul standard (Apartamente → Preț RON/n).</div></div>
+              <div style={sub}>Din <a href="/tarife" style={{ color: C.acc }}>Setare prețuri</a>: prețul de listă pentru {tarife ? ({ booking: 'Booking', airbnb: 'Airbnb', site: 'site' } as const)[tarife.trimis5sd] : 'Booking'}, pe zile, cu strategiile smart și comenzile rapide. Apartamentele fără preț setat pornesc de la prețul standard (Apartamente → Preț RON/n), cu aceleași strategii.</div></div>
             <button style={{ ...btn, alignSelf: 'flex-start' }} onClick={() => copiaza(json(cerere('set_prices', '***', { Rates: pr })), 'pr')}>{copiat === 'pr' ? '✓ Copiat' : 'Copiază JSON'}</button>
           </div>
           <div data-pms-preturi style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {active.map(a => { const e = pr.find(x => x.RoomTypeId === a.id)?.Entry || [], azi0 = e.find(x => x.Date === azi)?.Rate, vals = e.map(x => +x.Rate)
-              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tarife?.apts[a.id]?.pret ? null : <span style={{ color: C.dim }}> (standard)</span>}</> : 'fără preț — nu s-ar trimite'}</span> })}
+              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: e.length ? C.text : C.dim }}>{scurt(a.nume)}: {e.length ? <><b>{azi0 || e[0].Rate} RON</b> azi{Math.min(...vals) !== Math.max(...vals) ? <span style={{ color: C.dim }}> · {Math.min(...vals)}–{Math.max(...vals)}</span> : null}{tEf(a.id)?.standard ? <span style={{ color: C.dim }}> (bază: standard)</span> : null}</> : 'fără preț — nu s-ar trimite'}</span> })}
           </div>
         </Card>
 
@@ -197,7 +199,7 @@ export default function Pms5sdTest() {
           </div>
           <div data-pms-restrictii style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {active.map(a => { const m = rs[a.id]?.STD || {}, zileR = Object.keys(m).sort(), max = zileR.reduce((x, z) => Math.max(x, m[z].MinStay), 0)
-              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: zileR.length ? C.text : C.dim }}>{scurt(a.nume)}: {zileR.length ? <><b>{zileR.length} zile</b> cu minim {max > 2 ? `2–${max}` : max} nopți <span style={{ color: C.dim }}>· de la {zz(zileR[0])}</span></> : tarife?.apts[a.id]?.pret ? 'fără minim (1 noapte)' : 'fără setări de preț'}</span> })}
+              return <span key={a.id} style={{ fontSize: 12, padding: '5px 9px', borderRadius: 8, border: `1px solid ${C.line}`, color: zileR.length ? C.text : C.dim }}>{scurt(a.nume)}: {zileR.length ? <><b>{zileR.length} zile</b> cu minim {max > 2 ? `2–${max}` : max} nopți <span style={{ color: C.dim }}>· de la {zz(zileR[0])}</span></> : tEf(a.id) ? 'fără minim (1 noapte)' : 'fără preț'}</span> })}
           </div>
         </Card>
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
-import { CHEIE_TARIFE, parseTarife, calculeazaZile } from '@/lib/tarife'
+import { CHEIE_TARIFE, parseTarife, calculeazaZile, tarifEfectiv } from '@/lib/tarife'
 import { allocation, rates, cerere, plusZile, apartamenteActive, RATE_PLAN, CHEIE_EXCLUSE, parseExcluse, CHEIE_TRIMITERI } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - TRIMITERE DE TEST pentru UN SINGUR apartament (Update 322, cerut direct: „da” la butonul „Trimite
@@ -65,8 +65,8 @@ export async function POST(req: NextRequest) {
   const disp = allocation([apt as any], rez as any, blocari, azi, ZILE)
   const pr = rates([apt as any], azi, ZILE, { set, rez, blocari, azi })
   // minimul de nopți pe TOATE zilele (și 1), ca starea de pe platforme să fie complet definită de noi
-  const ta = set.apts[apt.id]
-  const reguli = ta && Number(ta.pret) > 0
+  const ta = tarifEfectiv(set, apt.id, apt.pret_standard)?.t
+  const reguli = ta
     ? { [apt.id]: { [RATE_PLAN.RatePlanId]: Object.fromEntries(calculeazaZile({ aptId: apt.id, t: ta, set, rez: rez as any, blocari, azi, de: azi, zile: ZILE }).map(z => [z.zi, { MinStay: Math.max(1, z.minNopti) }])) } }
     : null
 
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       const zile = Object.values(reguli[apt.id][RATE_PLAN.RatePlanId]), peste1 = zile.filter(z => z.MinStay > 1).length
       x = await trimite(url, cerere('set_restrictions', token, { Rules: reguli }))
       rezultate.push({ metoda: 'set_restrictions', ...x, detaliu: `${zile.length} zile · ${peste1} cu minim peste 1 noapte` })
-    } else rezultate.push({ metoda: 'set_restrictions', ok: true, status: 'netrimis', detaliu: 'fără setări în Setare prețuri' })
+    } else rezultate.push({ metoda: 'set_restrictions', ok: true, status: 'netrimis', detaliu: 'apartamentul nu are preț (Setare prețuri / preț standard)' })
   } else rezultate.push({ metoda: 'set_prices / set_restrictions', ok: false, status: 'oprit', detaliu: 'disponibilitatea n-a fost acceptată — nu am trimis restul' })
 
   const ok = rezultate.every(z => z.ok)
