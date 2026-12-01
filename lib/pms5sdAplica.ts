@@ -30,6 +30,19 @@ export function codPlatforma(r: Rezervare5sd): string | null {
   return a ? a[1] : null
 }
 
+// câmpurile goale în apartpro pe care 5starDesk le are (sincronizarea veche nu aduce email / nr. Booking) - Update 326
+export function completari(g: any, r: Rezervare5sd): Record<string, any> {
+  const p: Record<string, any> = {}, cod = codPlatforma(r)
+  if (!g.email_client && r.email) p.email_client = r.email
+  if (!g.cod_rezervare_platforma && cod) p.cod_rezervare_platforma = cod
+  if (!g.telefon_client && r.telefon) p.telefon_client = corecteazaTelefon(r.telefon)
+  if (!g.nr_persoane && r.oaspeti) p.nr_persoane = r.oaspeti
+  return p
+}
+export const NUME_CAMP: Record<string, string> = { email_client: 'email', cod_rezervare_platforma: 'nr. rezervare platformă', telefon_client: 'telefon', nr_persoane: 'persoane',
+  status_rezervare: 'stare', data_checkin: 'check-in', data_checkout: 'check-out', suma_incasata: 'sumă', valoare_bruta: 'sumă', camera_semnalata: 'apartament', observatii: 'ID 5starDesk' }
+const numeCampuri = (p: Record<string, any>) => [...new Set(Object.keys(p).filter(k => k !== 'camera_semnalata_la' && k !== 'valoare_bruta').map(k => NUME_CAMP[k] || k))].join(', ')
+
 export type Aplicare = { stare: 'creata' | 'actualizata' | 'legata' | 'anulata' | 'exista' | 'nimic' | 'eroare'; detaliu: string; rezervare_id?: string; la: string }
 
 export async function aplicaRezervare5sd(r: Rezervare5sd): Promise<Aplicare> {
@@ -38,7 +51,7 @@ export async function aplicaRezervare5sd(r: Rezervare5sd): Promise<Aplicare> {
   if (id.length < 5) return out('eroare', 'ID 5starDesk invalid')
   const { data: apt } = await supabase.from('apartamente').select('id,nume,nota').eq('id', r.roomTypeId).maybeSingle()
   if (!apt) return out('eroare', `Camera „${r.roomTypeId}” nu e un apartament din apartpro`)
-  const cols = 'id,apartament_id,data_checkin,data_checkout,status_rezervare,observatii,suma_incasata,moneda,camera_semnalata'
+  const cols = 'id,apartament_id,data_checkin,data_checkout,status_rezervare,observatii,suma_incasata,moneda,camera_semnalata,email_client,cod_rezervare_platforma,telefon_client,nr_persoane'
   const [byId, byDate] = await Promise.all([
     supabase.from('rezervari').select(cols).ilike('observatii', `%${id}%`).limit(10),
     supabase.from('rezervari').select(cols).eq('apartament_id', apt.id).eq('data_checkin', r.checkin).eq('data_checkout', r.checkout).neq('status_rezervare', 'anulata').limit(5),
@@ -56,11 +69,12 @@ export async function aplicaRezervare5sd(r: Rezervare5sd): Promise<Aplicare> {
     return error ? out('eroare', error.message, g.id) : out('anulata', 'Anulată în apartpro', g.id)
   }
   if (gData) {
-    const { error } = await upd({ observatii: [gData.observatii, id, MARCAJ_PMS].filter(Boolean).join(' | ') })
-    return error ? out('eroare', error.message, g.id) : out('legata', 'Exista deja (aceleași date) — am legat-o de ID-ul 5starDesk', g.id)
+    const c = completari(gData, r)
+    const { error } = await upd({ observatii: [gData.observatii, id, MARCAJ_PMS].filter(Boolean).join(' | '), ...c })
+    return error ? out('eroare', error.message, g.id) : out('legata', 'Exista deja (aceleași date) — am legat-o de ID-ul 5starDesk' + (Object.keys(c).length ? ` și am completat: ${numeCampuri(c)}` : ''), g.id)
   }
   if (gId) {
-    const p: Record<string, any> = {}
+    const p: Record<string, any> = completari(g, r)
     if (g.status_rezervare === 'anulata') p.status_rezervare = 'confirmata'
     if (g.data_checkin !== r.checkin) p.data_checkin = r.checkin
     if (g.data_checkout !== r.checkout) p.data_checkout = r.checkout
@@ -68,7 +82,7 @@ export async function aplicaRezervare5sd(r: Rezervare5sd): Promise<Aplicare> {
     if (g.apartament_id !== apt.id && g.camera_semnalata !== apt.nota) { p.camera_semnalata = apt.nota || 'ALT'; p.camera_semnalata_la = la }
     if (!Object.keys(p).length) return out('exista', 'Există deja, identică', g.id)
     const { error } = await upd(p)
-    return error ? out('eroare', error.message, g.id) : out('actualizata', 'Actualizată: ' + Object.keys(p).filter(k => k !== 'camera_semnalata_la').join(', ') + (p.camera_semnalata ? ' (alt apartament — vezi „Camere semnalate”)' : ''), g.id)
+    return error ? out('eroare', error.message, g.id) : out('actualizata', 'Actualizată: ' + numeCampuri(p) + (p.camera_semnalata ? ' (alt apartament — vezi „Camere semnalate”)' : ''), g.id)
   }
   const cod = codPlatforma(r)
   const rand = cuComisionImplicit({

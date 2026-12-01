@@ -10,7 +10,7 @@ import { calculeazaZile, pretLista, tarifEfectiv, type SetariTarife } from './ta
 
 export const RATE_PLAN = { RatePlanId: 'STD', RatePlanName: 'Standard' }
 export const CHEIE_JURNAL = 'pms5sd_test_rezervari'
-export const MAX_JURNAL = 200
+export const MAX_JURNAL = 120
 
 type Apt = { id: string; nume: string; status?: string | null; pret_standard?: number | null; capacitate_max?: number | null }
 type Rez = { id?: string; apartament_id: string | null; data_checkin: string; data_checkout: string; status_rezervare?: string | null; camera_semnalata?: string | null; observatii?: string | null; nume_client?: string | null }
@@ -95,7 +95,7 @@ export function citesteRezervare(body: any): { ok: true; r: Rezervare5sd } | { o
     reservationId: String(b.ReservationID ?? '').trim(), hotelId: String(b.HotelId ?? ''), submit: String(b.SubmitDate || ''),
     checkin: String(b.Arrival || '').slice(0, 10), checkout: String(b.Departure || '').slice(0, 10),
     nume: String(b.GuestFullName || '').trim().slice(0, 120), email: String(b.GuestEmail || '').trim().slice(0, 120), telefon: String(b.GuestPhone || '').trim().slice(0, 40),
-    comentariu: String(b.GuestComment || '').replace(/<br\s*\/?>/gi, '\n').slice(0, 1000), total: Number(b.TotalPrice) || 0, moneda: String(b.Currency || 'RON').toUpperCase(),
+    comentariu: String(b.GuestComment || '').replace(/<br\s*\/?>/gi, '\n').slice(0, 4000), total: Number(b.TotalPrice) || 0, moneda: String(b.Currency || 'RON').toUpperCase(),
     status: String(b.Status || ''), roomTypeId: String(room.RoomTypeId || ''), ratePlanId: String(room.RatePlanId || ''),
     oaspeti: Number(room.GuestCount) || 0, copii: Array.isArray(room.ChildAges) ? room.ChildAges.length : 0,
   }

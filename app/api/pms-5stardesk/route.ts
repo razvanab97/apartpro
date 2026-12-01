@@ -11,6 +11,8 @@ import { aplicaRezervare5sd, noteazaInJurnal, CHEIE_MOD, parseMod } from '@/lib/
 // (lib/pms5sdAplica.ts), iar rezultatul se noteaza pe intrarea din jurnal.
 
 export const dynamic = 'force-dynamic'
+// corpul rezervării exact cum l-a trimis 5starDesk (fără Token, care e în afara Body), plafonat, pentru „Tot ce a trimis” (Update 326)
+const brut = (b: any) => { try { const t = JSON.stringify(b); return t.length > 12000 ? JSON.parse(JSON.stringify(b, (k, v) => typeof v === 'string' && v.length > 3000 ? v.slice(0, 3000) + '…' : v)) : b } catch { return null } }
 const fara = { 'Cache-Control': 'no-store' }
 const tokenServer = () => String(process.env.FIVESTAR_PMS_TOKEN || '').trim()
 
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest) {
     const c = citesteRezervare(body)
     // salvam intai, raspundem OK doar dupa (5starDesk nu reincearca)
     const la = new Date().toISOString()
-    try { await jurnal(c.ok ? { tip: 'reservation', r: c.r } : { tip: 'reservation_invalida', detaliu: c.eroare }, la) }
+    try { await jurnal(c.ok ? { tip: 'reservation', r: c.r, brut: brut(body.Body) } : { tip: 'reservation_invalida', detaliu: c.eroare }, la) }
     catch (e: any) { return NextResponse.json({ status: 'Eroare: nu am putut salva (' + String(e?.message || e).slice(0, 80) + ')' }, { status: 500, headers: fara }) }
     // modul REAL: o scriem si in rezervari; o eroare aici NU se intoarce la 5starDesk (rezervarea e deja salvata in jurnal,
     // de unde se poate crea din buton) - altfel 5starDesk ar considera-o respinsa si nu mai reincearca

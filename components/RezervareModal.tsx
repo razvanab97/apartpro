@@ -673,8 +673,9 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 return <div data-ore-locatie data-de-zi={deZi ? 'da' : 'nu'} style={{ marginTop: 10, padding: deZi ? '10px 12px' : 0, borderRadius: 10, background: deZi ? 'rgba(251,191,36,0.07)' : 'transparent', border: deZi ? '1px solid rgba(251,191,36,0.25)' : 'none' }}>
                   {deZi && <div style={{ fontSize: 12, fontWeight: 700, color: '#FCD34D', marginBottom: 8 }}>☀ Rezervare de zi — fără noapte. Scrie orele de stat la locație.</div>}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div><Label>{deZi ? 'De la ora *' : 'Ora sosirii (opțional)'}</Label><input data-ora-sosire type="time" value={de} onChange={e => setOre({ ora_checkin: e.target.value })} placeholder="15:00" /></div>
-                    <div><Label>{deZi ? 'Până la ora *' : 'Ora plecării (opțional)'}</Label><input data-ora-plecare type="time" value={pana} onChange={e => setOre({ ora_checkout: e.target.value })} placeholder="11:00" /></div>
+                    {/* Safari arată un câmp de oră GOL ca „12:30” gri (pare setat): gol = câmp text „implicit …”, devine oră la apăsare (Update 326) */}
+                    <div><Label>{deZi ? 'De la ora *' : 'Ora sosirii (opțional)'}</Label><input data-ora-sosire type={de ? 'time' : 'text'} onFocus={e => { e.currentTarget.type = 'time' }} onBlur={e => { if (!e.currentTarget.value) e.currentTarget.type = 'text' }} value={de} onChange={e => setOre({ ora_checkin: e.target.value })} placeholder="implicit 15:00" /></div>
+                    <div><Label>{deZi ? 'Până la ora *' : 'Ora plecării (opțional)'}</Label><input data-ora-plecare type={pana ? 'time' : 'text'} onFocus={e => { e.currentTarget.type = 'time' }} onBlur={e => { if (!e.currentTarget.value) e.currentTarget.type = 'text' }} value={pana} onChange={e => setOre({ ora_checkout: e.target.value })} placeholder="implicit 11:00" /></div>
                   </div>
                   {deZi && (() => {
                     // durate rapide (cerut direct: „să avem ore care sunt rezervate - 3, 4, 5, 6 ore până la ora X”): de la ora de sosire

@@ -1,11 +1,11 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { PageHeader } from '@/components/Layout'
 import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import { CHEIE_TARIFE, parseTarife, tarifEfectiv, type SetariTarife } from '@/lib/tarife'
-import { aplicaRezervare5sd, noteazaInJurnal, CHEIE_MOD, type Aplicare } from '@/lib/pms5sdAplica'
+import { aplicaRezervare5sd, noteazaInJurnal, CHEIE_MOD, completari, codPlatforma, canalDin, NUME_CAMP, type Aplicare } from '@/lib/pms5sdAplica'
 import { roomTypes, allocation, rates, restrictions, cerere, compara, scurt, plusZile, apartamenteActive, CHEIE_JURNAL, CHEIE_EXCLUSE, CHEIE_TRIMITERI, parseExcluse, type Rezervare5sd } from '@/lib/pms5sd'
 
 // 5starDesk PMS Connect - pagina de TEST (vezi lib/pms5sd.ts). Nu trimite nimic si nu scrie nicio rezervare: arata ce am
@@ -37,7 +37,7 @@ export default function Pms5sdTest() {
     const [s, a, r, b, j, tf, ex, tr] = await Promise.all([
       fetch('/api/pms-5stardesk', { cache: 'no-store' }).then(x => x.json()).catch(() => null),
       supabase.from('apartamente').select('id,nume,status,pret_standard,capacitate_max').order('nume'),
-      supabase.from('rezervari').select('id,apartament_id,data_checkin,data_checkout,status_rezervare,camera_semnalata,observatii,nume_client').gte('data_checkout', plusZile(azi, -120)),
+      supabase.from('rezervari').select('id,apartament_id,data_checkin,data_checkout,status_rezervare,camera_semnalata,observatii,nume_client,email_client,cod_rezervare_platforma,telefon_client,nr_persoane').gte('data_checkout', plusZile(azi, -120)),
       supabase.from('setari').select('cheie,valoare').in('cheie', CHEI_BLOCARE),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_JURNAL).maybeSingle(),
       supabase.from('setari').select('valoare').eq('cheie', CHEIE_TARIFE).maybeSingle(),
@@ -247,6 +247,22 @@ export default function Pms5sdTest() {
               if (j.tip !== 'reservation' || !j.r) return <div key={i} style={{ fontSize: 12, color: j.tip === 'refuzat' || j.tip === 'reservation_invalida' ? C.err : C.dim, padding: '6px 10px', borderRadius: 8, border: `1px solid ${C.line}` }}>{la} · {j.tip}{j.detaliu ? ' — ' + j.detaliu : ''}</div>
               const r = j.r as Rezervare5sd, c = compara(r, rez, apts), [et, col] = ET[c.stare]
               const apt = apts.find(a => a.id === r.roomTypeId)
+              const ultima = i === jur.findIndex(x => x?.r?.reservationId === r.reservationId)
+              // ce are 5starDesk și lipsește din rezervarea din apartpro (Update 326)
+              const randAp = c.stare === 'exista' && c.rezervare_id ? rez.find(x => x.id === c.rezervare_id) : null
+              const lipsa = randAp ? Object.keys(completari(randAp, r)).map(k => NUME_CAMP[k] || k) : []
+              const m = (re: RegExp) => (r.comentariu.match(re) || [])[1]
+              const cod = codPlatforma(r), canal = canalDin(r)
+              const detalii: [string, string][] = ([
+                ['ID 5starDesk', r.reservationId], ['Hotel', r.hotelId], ['Trimisă de 5starDesk la', r.submit], ['Canal (din detalii)', canal === 'booking' ? 'Booking.com' : canal === 'airbnb' ? 'Airbnb' : 'direct / necunoscut'],
+                ['Nr. rezervare platformă', cod || '—'], ['Apartament', apt ? `${apt.nume}` : `necunoscut (${r.roomTypeId})`], ['Rate plan', r.ratePlanId || '— (gol)'],
+                ['Check-in → check-out', `${r.checkin} → ${r.checkout}`], ['Oaspete', r.nume || '—'], ['Email', r.email || '—'], ['Telefon', r.telefon || '— (netrimis)'],
+                ['Persoane', `${r.oaspeti}${r.copii ? ` (din care ${r.copii} copii)` : ''}`], ['Total', `${r.total} ${r.moneda}`], ['Status', r.status],
+                ['Plată', /payment_on_booking/i.test(r.comentariu) ? 'încasată de Booking.com' : m(/Payments?:\s*([^\n]{0,60}?)(?:Price details|$)/i) || '—'],
+                ['Tarif', /nerambursabil/i.test(r.comentariu) ? 'Nerambursabil' : /flexibil|refundable/i.test(r.comentariu) ? 'Flexibil' : '—'],
+                ['TVA inclus', m(/TVA:\s*([\d.,]+\s*[A-Z]{3})/) || '—'], ['Taxă de oraș', m(/tax[ăa] de ora[șş]:\s*([\d.,]+\s*[A-Z]{3})/i) || '—'],
+                ['Promoție', m(/Promotional prices:\s*[\d-]+:\s*([^:]+?):/) || '—'],
+              ] as [string, string][])
               return (
                 <div key={i} data-pms-rez style={{ padding: '8px 11px', borderRadius: 10, border: `1px solid ${C.line}`, display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 13, color: C.text }}>
@@ -256,10 +272,20 @@ export default function Pms5sdTest() {
                   <div style={{ fontSize: 11.5, color: C.dim }}>#{r.reservationId} · {r.status} · {r.total ? `${r.total.toLocaleString('ro-RO')} ${r.moneda} · ` : ''}{r.oaspeti} pers.{r.copii ? ` (${r.copii} copii)` : ''} · primită {la}</div>
                   <div style={{ fontSize: 11.5, color: col }}>{c.detaliu}</div>
                   {j.aplicat && <div data-aplicat={j.aplicat.stare} style={{ fontSize: 11.5, color: j.aplicat.stare === 'eroare' ? C.err : C.ok }}>{j.aplicat.stare === 'eroare' ? '✕ ' : '✓ '}{j.aplicat.detaliu} · {new Date(j.aplicat.la).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
-                  {(['lipseste', 'anulata_dar_activa', 'exista_diferit'] as const).includes(c.stare as any) && (i === jur.findIndex(x => x?.r?.reservationId === r.reservationId)) && (
+                  {(['lipseste', 'anulata_dar_activa', 'exista_diferit'] as const).includes(c.stare as any) && ultima && (
                     <div><button data-pms-aplica={c.stare} disabled={!!aplic} style={{ ...btn, color: c.stare === 'anulata_dar_activa' ? C.warn : C.acc, borderColor: (c.stare === 'anulata_dar_activa' ? C.warn : C.acc) + '66', opacity: aplic ? 0.6 : 1 }} onClick={() => aplicaDinJurnal(j)}>
                       {aplic === j.la + r.reservationId ? 'Se aplică…' : c.stare === 'lipseste' ? '＋ Creează în apartpro' : c.stare === 'anulata_dar_activa' ? '✕ Anulează în apartpro' : '↻ Actualizează în apartpro'}</button></div>)}
-                  {r.comentariu && <div style={{ fontSize: 11, color: C.dim, whiteSpace: 'pre-wrap' }}>{r.comentariu}</div>}
+                  {lipsa.length > 0 && ultima && !j.aplicat && <div data-pms-lipsa style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11.5, color: C.warn }}>
+                    Lipsesc în apartpro: {lipsa.join(', ')}
+                    <button data-pms-aplica="completeaza" disabled={!!aplic} style={{ ...btn, color: C.acc, borderColor: C.acc + '66', opacity: aplic ? 0.6 : 1 }} onClick={() => aplicaDinJurnal(j)}>{aplic === j.la + r.reservationId ? 'Se aplică…' : '＋ Completează din 5starDesk'}</button></div>}
+                  <details data-pms-detalii style={{ fontSize: 11.5, color: C.dim }}>
+                    <summary style={{ cursor: 'pointer', color: C.acc, fontWeight: 600 }}>📄 Tot ce a trimis 5starDesk</summary>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,max-content) minmax(0,1fr)', gap: '3px 12px', margin: '8px 0' }}>
+                      {detalii.map(([k, v]) => <Fragment key={k}><span style={{ color: C.dim }}>{k}</span><span style={{ color: C.text, overflowWrap: 'anywhere' }}>{v}</span></Fragment>)}
+                    </div>
+                    {r.comentariu && <><div style={{ color: C.dim, margin: '6px 0 2px' }}>Comentariu / detalii complete:</div><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.comentariu}</div></>}
+                    {j.brut && <><div style={{ color: C.dim, margin: '8px 0 2px' }}>Mesajul brut (JSON, fără token):</div><pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 10.5, background: 'rgba(0,0,0,0.25)', padding: 8, borderRadius: 8 }}>{JSON.stringify(j.brut, null, 2)}</pre></>}
+                  </details>
                 </div>)
             })}
           </div>
