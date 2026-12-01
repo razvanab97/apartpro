@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
+import { rezervareDinToken, salveazaFisa } from '@/lib/fisaCazareServer'
+import { POST as scanCi } from '@/app/api/scan-ci/route'
+
+// Fișa de cazare de pe linkul personal al rezervării (/c/<token>): salvarea fișei și scanarea actului.
+// Scanarea trece prin linkul rezervării (nu direct prin /api/scan-ci), ca pe adresa oaspeților să nu fie deschisă
+// citirea AI pentru oricine.
+
+export const dynamic = 'force-dynamic'
+const fara = { 'Cache-Control': 'no-store' }
+const incercari = new Map<string, number[]>()
+function prea(token: string) {   // anti-abuz: 12 cereri / 10 min pe link
+  const t = Date.now(), l = (incercari.get(token) || []).filter(x => t - x < 600_000)
+  l.push(t); incercari.set(token, l); return l.length > 12
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params
+  const rez = await rezervareDinToken(token)
+  if (!rez) return NextResponse.json({ ok: false, eroare: 'Link invalid sau expirat' }, { status: 404, headers: fara })
+  if (prea(token)) return NextResponse.json({ ok: false, eroare: 'Prea multe încercări — reîncercați în câteva minute' }, { status: 429, headers: fara })
+  const corp = await req.json().catch(() => ({}))
+
+  if (corp?.scan?.base64Data) {
+    if (String(corp.scan.base64Data).length > 9_000_000) return NextResponse.json({ ok: false, eroare: 'Poza e prea mare' }, { headers: fara })
+    const r = await scanCi(new NextRequest(req.url, { method: 'POST', body: JSON.stringify({ base64Data: corp.scan.base64Data, mimeType: corp.scan.mimeType }) }))
+    const d = await r.json().catch(() => ({}))
+    if (!d?.success) return NextResponse.json({ ok: false, eroare: 'Nu am putut citi actul — completați manual' }, { headers: fara })
+    const { raw, telefon, ...rest } = d
+    return NextResponse.json({ ok: true, act: rest }, { headers: fara })
+  }
+
+  const f = curataFisa(corp?.fisa)
+  const e = valideazaFisa(f)
+  if (Object.keys(e).length) return NextResponse.json({ ok: false, eroare: 'Fișa nu e completă', campuri: Object.keys(e) }, { status: 400, headers: fara })
+  const err = await salveazaFisa(rez.id, f)
+  if (err) return NextResponse.json({ ok: false, eroare: 'Nu am putut salva fișa — scrieți-ne pe WhatsApp' }, { status: 500, headers: fara })
+  return NextResponse.json({ ok: true }, { headers: fara })
+}

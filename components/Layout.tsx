@@ -77,7 +77,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function bgSync() {
       try {
-        if (localStorage.getItem('sync_auto') !== '1' || location.pathname.startsWith('/ghid/') || location.pathname.startsWith('/o/') || eGazdaGhid(location.hostname)) return
+        if (localStorage.getItem('sync_auto') !== '1' || location.pathname.startsWith('/ghid/') || location.pathname.startsWith('/o/') || location.pathname.startsWith('/c/') || eGazdaGhid(location.hostname)) return
         const last = parseInt(localStorage.getItem('sync_last') || '0')
         if (last && Date.now() - last < 1790000) return
         localStorage.setItem('sync_last', Date.now().toString())
@@ -104,6 +104,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   if (pathname === '/sugestii') return <>{children}</>
   // oferta de rezervare trimisa clientului (/o/<token>, link public) - fara interfata de admin
   if (pathname?.startsWith('/o/')) return <>{children}</>
+  // linkul personal de check-in al rezervării (/c/<token>): fișa de cazare, apoi ghidul - pagină publică
+  if (pathname?.startsWith('/c/')) return <>{children}</>
   if (typeof window !== 'undefined' && !isStaff) { try { localStorage.setItem('apartpro_admin', '1') } catch {} }
 
   return (

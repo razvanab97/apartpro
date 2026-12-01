@@ -1,0 +1,55 @@
+import { supabase } from '@/lib/supabase'
+import type { Fisa } from '@/lib/fisaCazare'
+
+// Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
+// Tabelul fise_cazare (o fișă pe rezervare). Cu FISA_DEMO=1 (doar local, pentru probă) fișele stau în memoria
+// serverului și NU se scrie nimic în bază.
+
+const DEMO = process.env.FISA_DEMO === '1'
+const mem: Map<string, { date: Fisa; completata_la: string; fara_fisa?: boolean }> = ((globalThis as any).__fiseDemo ||= new Map())
+export const eDemoFisa = () => DEMO
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const aziRo = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
+
+export type RezFisa = { id: string; apartament_id: string; nume_client: string | null; data_checkin: string; data_checkout: string; nr_persoane: number | null; canal: string | null; observatii: string | null }
+
+// linkul e valabil de la rezervare până la o zi după plecare; anulată -> nu
+export async function rezervareDinToken(token: string): Promise<RezFisa | null> {
+  if (!UUID.test(token || '')) return null
+  const { data } = await supabase.from('rezervari').select('id,apartament_id,nume_client,data_checkin,data_checkout,nr_persoane,status_rezervare,canal,observatii').eq('id', token).maybeSingle()
+  if (!data || data.status_rezervare === 'anulata') return null
+  const d = new Date(data.data_checkout + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)
+  if (d.toISOString().slice(0, 10) < aziRo()) return null
+  return data as RezFisa
+}
+
+export type StareFisa = { date: Fisa | null; completata_la: string | null; fara_fisa: boolean; fara_fisa_la?: string | null } | null
+// tabelul încă necreat (SQL nerulat) -> funcția e oprită și oaspetele vede ghidul ca înainte, nu rămâne blocat
+export const TABEL_LIPSA = 'tabel_lipsa'
+export async function citesteFisa(rezId: string): Promise<StareFisa | typeof TABEL_LIPSA> {
+  if (DEMO) { const m = mem.get(rezId); return m ? { date: m.date, completata_la: m.completata_la, fara_fisa: !!m.fara_fisa } : null }
+  const { data, error } = await supabase.from('fise_cazare').select('date,completata_la,acces_fara_fisa,acces_fara_fisa_la').eq('rezervare_id', rezId).maybeSingle()
+  if (error) return /fise_cazare|42P01|PGRST205|schema cache/i.test(`${error.code} ${error.message}`) ? TABEL_LIPSA : null
+  return data ? { date: data.date as Fisa | null, completata_la: data.completata_la, fara_fisa: !!data.acces_fara_fisa, fara_fisa_la: data.acces_fara_fisa_la } : null
+}
+
+// butonul de urgență din apartpro (cerut direct: „buton de urgență, dar nu foarte evident, astfel încât să nu profite
+// oaspeții”) - doar din aplicația internă, niciodată de pe pagina oaspetelui
+export async function setUrgenta(rezId: string, da: boolean): Promise<string | null> {
+  const la = da ? new Date().toISOString() : null
+  if (DEMO) { const m = mem.get(rezId); mem.set(rezId, { date: m?.date as Fisa, completata_la: m?.completata_la || '', fara_fisa: da }); return null }
+  const { error } = await supabase.from('fise_cazare').upsert({ rezervare_id: rezId, acces_fara_fisa: da, acces_fara_fisa_la: la }, { onConflict: 'rezervare_id' })
+  return error ? error.message : null
+}
+
+export async function salveazaFisa(rezId: string, f: Fisa): Promise<string | null> {
+  const completata_la = new Date().toISOString()
+  if (DEMO) { mem.set(rezId, { ...mem.get(rezId), date: f, completata_la }); return null }
+  const { error } = await supabase.from('fise_cazare').upsert({ rezervare_id: rezId, date: f, completata_la }, { onConflict: 'rezervare_id' })
+  return error ? error.message : null
+}
+
+export function stergeFisaDemo(rezId: string) { if (DEMO) mem.delete(rezId) }
+
+export { areDateAct } from '@/lib/fisaCazare'

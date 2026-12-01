@@ -442,7 +442,7 @@ export default function CuratenePage() {
     const waMsg = template
       .replace(/\{nume\}/gi, (ciRez.nume_client||'').split(' ')[0])
       .replace(/\{apartament\}/gi, apt?.nume || apt?.nota || '')
-    setWaGataInfo({ apt, rez: ciRez, msg: cuLinkGhid(waMsg, apt, await aptCuGhid().catch(() => null), true), tip: 'checkin' })
+    setWaGataInfo({ apt, rez: ciRez, msg: cuLinkGhid(waMsg, apt, await aptCuGhid().catch(() => null), true, ciRez), tip: 'checkin' })
   }
 
   function buildWaCheckout(apt: any, coRez: any) {
@@ -567,7 +567,7 @@ export default function CuratenePage() {
           .eq('apartament.status', 'activ')
           .neq('status_rezervare', 'anulata'),
         supabase.from('rezervari')
-          .select('id,nume_client,telefon_client,nr_persoane,nr_nopti,valoare_bruta,apartament:apartamente!inner(id,nume,nota,adresa,status,capacitate_max)')
+          .select('id,nume_client,telefon_client,nr_persoane,nr_nopti,valoare_bruta,canal,observatii,apartament:apartamente!inner(id,nume,nota,adresa,status,capacitate_max)')
           .eq('data_checkin', date)
           .eq('apartament.status', 'activ')
           .neq('status_rezervare', 'anulata'),

@@ -8,7 +8,8 @@
 // Trimiterea deschide WhatsApp (wa.me) cu textul pregatit - nimic nu pleaca singur.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, normalizeWaPhone } from '@/lib/supabase'
-import { aptCuGhid, cuLinkGhid, type InfoGhid } from '@/lib/ghidLink'
+import FisaStare from '@/components/FisaStare'
+import { aptCuGhid, cuLinkGhid, cuLinkFisa, type InfoGhid } from '@/lib/ghidLink'
 import { waLink, msgCheckin, msgAcces, msgCheckoutGen, msgConfirmareRezervare, msgGataAcces, completeazaMesaj, citesteMesajeProprii,
   CHEIE_MESAJE_PROPRII, VARIABILE_MESAJ, type MesajPropriu } from '@/lib/mesajeWhatsapp'
 import { MessageCircle, Copy, Plus, Pencil, Trash2, Send, Check } from 'lucide-react'
@@ -66,10 +67,10 @@ export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }
   const aptG = apt ? { id: apt.id, nota: apt.nota } : rezervare?.apartament || null
 
   const mesaje: Mesaj[] = [
-    { k: 'confirmare', titlu: '✅ Confirmare rezervare', grup: 'standard', text: msgConfirmareRezervare(r) },
-    { k: 'sosire', titlu: '📅 Reminder sosire', grup: 'standard', text: msgCheckin(r, setari.checkin_confirmare) },
-    { k: 'acces', titlu: '🔑 Date acces', grup: 'standard', text: cuLinkGhid(msgAcces(r, setari.checkin_acces), aptG, ghid) },
-    { k: 'gata', titlu: '🏠 Gata locația', grup: 'standard', text: cuLinkGhid(msgGataAcces(r, gata), aptG, ghid, true) },
+    { k: 'confirmare', titlu: '✅ Confirmare rezervare', grup: 'standard', text: cuLinkFisa(msgConfirmareRezervare(r), rezervare, !!(aptG?.id && ghid?.has(aptG.id))) },
+    { k: 'sosire', titlu: '📅 Reminder sosire', grup: 'standard', text: cuLinkFisa(msgCheckin(r, setari.checkin_confirmare), rezervare, !!(aptG?.id && ghid?.has(aptG.id))) },
+    { k: 'acces', titlu: '🔑 Date acces', grup: 'standard', text: cuLinkGhid(msgAcces(r, setari.checkin_acces), aptG, ghid, false, rezervare) },
+    { k: 'gata', titlu: '🏠 Gata locația', grup: 'standard', text: cuLinkGhid(msgGataAcces(r, gata), aptG, ghid, true, rezervare) },
     { k: 'checkout', titlu: '🌅 Check-out', grup: 'standard', text: msgCheckoutGen(r, coApt) },
     ...sabloane.map((s: any): Mesaj => ({ k: 's_' + s.id, grup: 'apartament', titlu: s.titlu || TIP_SABLON[s.tip] || s.tip,
       text: completeazaMesaj(s.text || '', r) + (Array.isArray(s.poze) && s.poze.length ? '\n\n' + s.poze.join('\n') : '') })),
@@ -129,6 +130,8 @@ export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }
           <button type="button" className="rz-btn" onClick={async () => { if (await copiaza(tel)) { setCopiat('nr'); setTimeout(() => setCopiat(null), 1500) } }} title="Copiază numărul">{copiat === 'nr' ? <Check size={14} /> : <Copy size={14} />}</button>
         </> : <button type="button" className="rz-btn" onClick={onMergiLaTelefon}>Adaugă telefonul</button>}
       </div>
+
+      <FisaStare rezId={rezervare?.id} activ={activ} />
 
       <div className="wa-layout">
         <nav className="wa-lista" aria-label="Mesaje prestabilite">

@@ -191,7 +191,7 @@ export default function StaffPage() {
       const [a, co, ci, ocp, st, coTrecut, stTrecut] = await Promise.all([
         supabase.from('apartamente').select('id,nota,nume,cod_locker,capacitate_max').eq('status','activ').order('nota'),
         supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout,nr_nopti').eq('data_checkout',data).neq('status_rezervare','anulata'),
-        supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout,nr_persoane').eq('data_checkin',data).neq('status_rezervare','anulata'),
+        supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout,nr_persoane,canal,observatii').eq('data_checkin',data).neq('status_rezervare','anulata'),
         supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout').lte('data_checkin',data).gt('data_checkout',data).neq('status_rezervare','anulata'),
         supabase.from('curatenie_status').select('*').eq('data',data),
         supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout').gte('data_checkout',past2).lt('data_checkout',data).neq('status_rezervare','anulata'),
@@ -307,7 +307,7 @@ export default function StaffPage() {
     const waMsg = template
       .replace(/\{nume\}/gi, (ciRez.nume_client||'').split(' ')[0])
       .replace(/\{apartament\}/gi, aptObj?.nume || aptObj?.nota || '')
-    setWaGataInfo({ apt: aptObj, rez: ciRez, msg: cuLinkGhid(waMsg, aptObj || { id: aptId }, await aptCuGhid().catch(() => null), true) })
+    setWaGataInfo({ apt: aptObj, rez: ciRez, msg: cuLinkGhid(waMsg, aptObj || { id: aptId }, await aptCuGhid().catch(() => null), true, ciRez) })
   }
 
   async function setStatus(aptId:string, status:'inceput'|'gata') {

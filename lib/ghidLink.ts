@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { GHID_BAZA } from '@/lib/gazdeGhid'
+import { linkFisa, areDateAct } from '@/lib/fisaCazare'
 
 // Linkul ghidului de check-in in mesajul „Date acces” trimis la sosire (cerut direct: „la locatiile unde avem date de
 // check in, informatia in mesajul pe care l trimitem clientilor la sosire - gasiti in acest link, va rog sa urmariti cu
@@ -41,15 +42,44 @@ export async function aptCuGhid(): Promise<Map<string, InfoGhid>> {
 export const textGhid = (url: string) =>
   `📖 *Ghidul de check-in:* toate detaliile de acces (adresa, parcarea, intrarea, codul de acces, Wi-Fi-ul și regulile casei) le găsiți pas cu pas în linkul de mai jos. Vă rugăm să îl parcurgeți cu atenție înainte de sosire.\n👉 ${url}`
 
-// Adauga paragraful cu linkul inaintea urarii de final („O ședere plăcută...”), altfel inaintea semnaturii.
-export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null } | null | undefined, cuGhid: Map<string, InfoGhid> | null | undefined, cuDate = false): string {
-  if (!apt?.id || !cuGhid?.has(apt.id)) return msg
-  const info = cuGhid.get(apt.id), url = linkGhid(apt, info?.scurt)
-  if (msg.includes(url)) return msg
+// Fișa de cazare (cerut direct: „pe fiecare rezervare să vină în logica scrisă mai sus” + „regulile la toate locațiile”):
+// oaspetele completează fișa în linkul personal, apoi vede datele de acces. Codurile NU mai pleacă direct în WhatsApp
+// decât la rezervările directe care au deja datele din buletin (ele sar peste fișă).
+export const textFisa = (url: string, cuGhid: boolean) =>
+  `📝 *Fișa de cazare (check-in online):* conform legii, vă rugăm să completați fișa de cazare în linkul de mai jos — durează un minut.${cuGhid ? ' Imediat după, vedeți toate detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei).' : ''}\n👉 ${url}`
+
+type RezMsg = { id?: string; canal?: string | null; observatii?: string | null } | null | undefined
+
+function insereaza(msg: string, ...bucati: string[]): string {
   const par = msg.split(/\n\s*\n/)
   let i = par.findIndex(p => /^\s*(o ședere|o sedere|vă dorim|va dorim|ședere plăcută)/i.test(p))
   if (i < 1) i = par.length > 1 ? par.length - 1 : par.length
-  // mesajul „locatia e pregatita”: datele de check-in inaintea linkului ghidului
-  par.splice(i, 0, ...(cuDate && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url))
+  par.splice(i, 0, ...bucati)
   return par.join('\n\n')
+}
+
+// Adauga paragraful cu linkul inaintea urarii de final („O ședere plăcută...”), altfel inaintea semnaturii.
+// Cu rezervarea (rez) linkul e cel personal: fișa de cazare, apoi ghidul (fără coduri în mesaj dacă trebuie fișa).
+export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null } | null | undefined, cuGhid: Map<string, InfoGhid> | null | undefined, cuDate = false, rez?: RezMsg): string {
+  const areGhid = !!apt?.id && !!cuGhid?.has(apt.id)
+  if (rez?.id) {
+    const url = linkFisa(rez.id)
+    if (msg.includes(url)) return msg
+    if (!areDateAct(rez)) return insereaza(msg, textFisa(url, areGhid))
+    if (!areGhid) return msg
+    const info = cuGhid!.get(apt!.id!)
+    return insereaza(msg, ...(cuDate && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url))
+  }
+  if (!areGhid) return msg
+  const info = cuGhid!.get(apt!.id!), url = linkGhid(apt, info?.scurt)
+  if (msg.includes(url)) return msg
+  // mesajul „locatia e pregatita”: datele de check-in inaintea linkului ghidului
+  return insereaza(msg, ...(cuDate && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url))
+}
+
+// confirmarea / reminderul de sosire: cererea de completare a fișei, din timp (fără coduri)
+export function cuLinkFisa(msg: string, rez: RezMsg, areGhid: boolean): string {
+  if (!rez?.id || areDateAct(rez)) return msg
+  const url = linkFisa(rez.id)
+  return msg.includes(url) ? msg : insereaza(msg, textFisa(url, areGhid))
 }

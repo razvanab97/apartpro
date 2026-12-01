@@ -1,0 +1,75 @@
+import { cnpValid } from '@/lib/actIdentitate'
+import { GHID_BAZA } from '@/lib/gazdeGhid'
+
+// Fișa de cazare înaintea datelor de acces (cerut direct: „să completeze întâi datele personale și, când sunt completate
+// conform prevederilor legale, să treacă la pagina următoare unde are detaliile de acces”). Câmpuri: nume, prenume,
+// domiciliul, CNP (la străini: nr. pașaport / act, ei nu au CNP), scopul călătoriei.
+// Simplificată la cererea directă: fără cetățenie, data și locul nașterii; CNP în locul actului de identitate.
+// Partea comună (browser + server): tipul și validarea.
+
+export type Fisa = {
+  nume: string; prenume: string
+  tara_domiciliu: string; localitate: string; adresa: string
+  cnp: string          // CNP la domiciliu în România; la străini: numărul pașaportului / actului (nu au CNP)
+  scop: 'turism' | 'afaceri' | 'altul'; acord: boolean
+  // cerut direct: „dacă se face poza, se salvează și restul datelor” - tot ce s-a citit de pe act, chiar dacă formularul nu cere
+  din_act?: DinAct
+}
+export type DinAct = { tip_act: string; serie: string; numar: string; tara: string; cnp: string; data_nasterii: string; judet: string; localitate: string; strada: string; nume: string; citit_la: string }
+
+// data nașterii din CNP (1/2 = 1900, 5/6 = 2000, 3/4 = 1800)
+export function nastereDinCnp(cnp: string): string {
+  const c = String(cnp || '').replace(/\s/g, '')
+  if (!cnpValid(c)) return ''
+  const sec = ({ '1': 1900, '2': 1900, '3': 1800, '4': 1800, '5': 2000, '6': 2000 } as Record<string, number>)[c[0]]
+  return sec ? `${sec + +c.slice(1, 3)}-${c.slice(3, 5)}-${c.slice(5, 7)}` : ''
+}
+
+export const fisaGoala = (): Fisa => ({ nume: '', prenume: '', tara_domiciliu: '', localitate: '', adresa: '', cnp: '', scop: 'turism', acord: false })
+
+const fd = (x: string) => x.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+// domiciliu în România (sau țara necompletată încă) -> se cere CNP-ul
+export const eRomania = (tara: string) => !fd(tara) || /^(romania|ro|rou)$/.test(fd(tara))
+
+export type Erori = Partial<Record<keyof Fisa, true>>
+
+export function valideazaFisa(f: Fisa): Erori {
+  const e: Erori = {}
+  ;(['nume', 'prenume', 'tara_domiciliu', 'localitate', 'adresa', 'cnp'] as const).forEach(k => { if (!String(f[k] ?? '').trim()) e[k] = true })
+  if (f.cnp.trim() && (eRomania(f.tara_domiciliu) ? !cnpValid(f.cnp) : !/^[A-Za-z0-9]{5,14}$/.test(f.cnp.replace(/\s/g, '')))) e.cnp = true
+  if (!f.acord) e.acord = true
+  return e
+}
+
+// curățarea datelor primite (doar câmpurile cunoscute, lungimi limitate)
+export function curataFisa(x: any): Fisa {
+  const s = (v: any, n = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+  const tara = s(x?.tara_domiciliu, 60)
+  return { nume: s(x?.nume, 80), prenume: s(x?.prenume, 80), tara_domiciliu: tara, localitate: s(x?.localitate), adresa: s(x?.adresa, 200),
+    cnp: eRomania(tara) ? s(x?.cnp, 20).replace(/\D/g, '') : s(x?.cnp, 20).replace(/\s/g, '').toUpperCase(),
+    scop: ['turism', 'afaceri', 'altul'].includes(x?.scop) ? x.scop : 'turism', acord: x?.acord === true,
+    ...(x?.din_act && typeof x.din_act === 'object' ? { din_act: curataDinAct(x.din_act) } : {}) }
+}
+
+export function curataDinAct(a: any): DinAct {
+  const s = (v: any, n = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+  const cnp = s(a?.cnp, 13).replace(/\D/g, '')
+  return { tip_act: a?.tip_act === 'pasaport' ? 'pasaport' : 'buletin', serie: s(a?.serie, 4).toUpperCase(), numar: s(a?.numar, 14).replace(/\s/g, '').toUpperCase(),
+    tara: s(a?.tara, 3).toUpperCase(), cnp: cnpValid(cnp) ? cnp : '', data_nasterii: nastereDinCnp(cnp), judet: s(a?.judet, 60), localitate: s(a?.localitate, 80),
+    strada: s(a?.strada, 200), nume: s(a?.nume, 120), citit_la: s(a?.citit_la, 30) }
+}
+
+// Linkul personal al rezervării (cerut direct: „rămâne și linkul standard pe care îl avem deja, dar pe fiecare rezervare să
+// vină în logica scrisă mai sus”): /GS08 rămâne neschimbat; mesajele către oaspete duc la /c/<id rezervare>.
+export const linkFisa = (rezId: string) => `${GHID_BAZA}/c/${rezId}`
+
+// Rezervare directă cu datele din act deja la noi (cerut direct: „dacă avem o rezervare directă și avem deja datele de
+// contact, pe baza buletinului, să apară direct datele de acces”): CNP valid sau număr de pașaport în observații, cum le
+// scriu rezervarea nouă din Calendar (scanare buletin) și linkul de ofertă („CNP: …”, „Pașaport: …”).
+export function areDateAct(r: { canal?: string | null; observatii?: string | null } | null | undefined): boolean {
+  if (!r || /booking|airbnb/i.test(r.canal || '')) return false
+  const o = r.observatii || ''
+  const cnp = /CNP:\s*(\d{13})/i.exec(o)
+  if (cnp && cnpValid(cnp[1])) return true
+  return /Pa[șs]aport:\s*[A-Z0-9]{5,}/i.test(o)
+}

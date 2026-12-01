@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, aziLocal, normalizeWaPhone, notificaProprietar, pretRezervareText, CANALE_LABEL } from '@/lib/supabase'
-import { aptCuGhid, cuLinkGhid, type InfoGhid } from '@/lib/ghidLink'
+import { aptCuGhid, cuLinkGhid, cuLinkFisa, type InfoGhid } from '@/lib/ghidLink'
 import { PageHeader } from '@/components/Layout'
 import { textMultumireImplicit, MSG_RECENZIE_FB } from '@/lib/sugestii'
 import MesajePeRand, { filaMesaj, type FilaMesaje, type NumarLipsa } from '@/components/MesajePeRand'
@@ -445,13 +445,13 @@ export default function DashboardPage() {
       tasks.push({id,rawId:r.id,categorie:'checkin',icon:'👋',accent:'#E3C77A',titluCategorie:'Check-in',
         nume:r.nume_client,nota:r.apartament?.nota,apt:r.apartament?.nume,linie2:r.apartament?.nume,
         codPlatforma:r.cod_rezervare_platforma||undefined,canalLabel:CANALE_LABEL[r.canal]||r.canal,
-        telefon:ov?.telefon??r.telefon_client??'',faraTelefon:!r.telefon_client,mesaj:ov?.mesaj??msgCheckin(r,sabloaneSetari.checkin_confirmare)})
+        telefon:ov?.telefon??r.telefon_client??'',faraTelefon:!r.telefon_client,mesaj:ov?.mesaj??cuLinkFisa(msgCheckin(r,sabloaneSetari.checkin_confirmare),r,!!ghidApts?.has(r.apartament?.id))})
     })
     gataCheckinsAzi.forEach((r:any)=>{
       const id='gata-'+r.id, ov=mesajOverrides[id]
       tasks.push({id,rawId:r.id,categorie:'gata',icon:'🔑',accent:'#7BC8FF',titluCategorie:'Acces',
         nume:r.nume_client,nota:r.apartament?.nota,apt:r.apartament?.nume,linie2:r.apartament?.nume,
-        telefon:ov?.telefon??r.telefon_client??'',faraTelefon:!r.telefon_client,mesaj:ov?.mesaj??cuLinkGhid(msgGataAcces(r,sabloaneGata),r.apartament,ghidApts,true)})
+        telefon:ov?.telefon??r.telefon_client??'',faraTelefon:!r.telefon_client,mesaj:ov?.mesaj??cuLinkGhid(msgGataAcces(r,sabloaneGata),r.apartament,ghidApts,true,r)})
     })
     propNotif.forEach((r:any)=>{
       const tel=r.apartament?.proprietar?.telefon
@@ -942,8 +942,8 @@ export default function DashboardPage() {
         {/* butoane WA */}
         <div style={{display:'flex',gap:6,flexWrap:'wrap' as const}}>
           {isCI&&(<>
-            {statusOrButton('ci-',waLink(phone,msgCheckin(r,sabloaneSetari.checkin_confirmare)),<MessageCircle size={12}/>,'Confirmare','rgba(252,211,77,0.9)','rgba(252,211,77,0.08)')}
-            {statusOrButton('gata-',waLink(phone,cuLinkGhid(msgAcces(r,sabloaneSetari.checkin_acces),r.apartament,ghidApts)),<Key size={12}/>,'Date acces','rgba(77,163,255,0.9)','rgba(77,163,255,0.08)')}
+            {statusOrButton('ci-',waLink(phone,cuLinkFisa(msgCheckin(r,sabloaneSetari.checkin_confirmare),r,!!ghidApts?.has(r.apartament?.id))),<MessageCircle size={12}/>,'Confirmare','rgba(252,211,77,0.9)','rgba(252,211,77,0.08)')}
+            {statusOrButton('gata-',waLink(phone,cuLinkGhid(msgAcces(r,sabloaneSetari.checkin_acces),r.apartament,ghidApts,false,r)),<Key size={12}/>,'Date acces','rgba(77,163,255,0.9)','rgba(77,163,255,0.08)')}
           </>)}
           {!isCI&&statusOrButton('co-',waLink(phone,msgCheckoutGen(r,sabloaneCO)),<LogOut size={12}/>,'Check-out','rgba(192,132,252,0.9)','rgba(192,132,252,0.08)')}
         </div>
