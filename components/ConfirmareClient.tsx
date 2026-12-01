@@ -82,28 +82,63 @@ function incarcaImg(url: string): Promise<HTMLImageElement | null> {
   return new Promise(res => { if (!url) return res(null); const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => res(null); im.src = url })
 }
 
-function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; apt: any; onClose: () => void }) {
-  const aptId = apt?.id || rezervare.apartament_id
+const aziIso = () => { const z = new Date(); return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}` }
+// valorile implicite ale confirmarii (aceleasi in panou si in poza rapida din Asistent)
+function implicite(rezervare: any) {
   const totalImplicit = nr(rezervare.valoare_bruta) || nr(rezervare.suma_incasata)
-  // platit = suma incasata; daca rezervarea e marcata „achitat” fara suma incasata, se considera achitata integral
-  // avansul trecut la rezervare are prioritate (cat timp rezervarea nu e marcata „Achitat”)
-  // „Neplătit” = nimic platit (Încasat efectiv e completat implicit cu totalul, deci nu se ia de acolo -> nu mai iese „Achitat integral”)
   const achitatImplicit = rezervare.status_plata === 'neplatit' ? 0
     : nr(rezervare.avans) > 0 && rezervare.status_plata !== 'achitat' ? nr(rezervare.avans)
     : rezervare.status_plata === 'avans' ? (nr(rezervare.suma_incasata) < totalImplicit ? nr(rezervare.suma_incasata) : 0)
     : nr(rezervare.suma_incasata) || (rezervare.status_plata === 'achitat' ? totalImplicit : 0)
+  const l = Math.round((nr(rezervare.avans_cerut) - nr(rezervare.avans)) * 100) / 100
+  const avansDe = rezervare.status_plata !== 'achitat' && l > 0 ? l : 0
+  return { totalImplicit, achitatImplicit: Math.min(achitatImplicit, totalImplicit || achitatImplicit) || 0, avansDe, avansTermen: rezervare.avans_termen || aziIso() }
+}
+async function pozaApartament(aptId: string) {
+  const [{ data: s }, g] = await Promise.all([supabase.from('setari').select('valoare').eq('cheie', cheiePoza(aptId)).maybeSingle(), citesteGhid(aptId)])
+  const dinGhid = g ? [g.fundal, ...g.pasi.flatMap(p => p.media.filter(m => m.tip === 'img').map(m => m.url))].filter(Boolean) as string[] : []
+  return { url: (s?.valoare as string) || dinGhid[0] || '', dinGhid: Array.from(new Set(dinGhid)).slice(0, 8) }
+}
+// Update 316 (cerut direct: „dacă o rezervare este generată în chat, să avem copiază poza de confirmare acolo rapid”):
+// poza de confirmare cu valorile implicite, fara panou - pentru butonul din Asistent. Se paseaza ca Promise in ClipboardItem
+// direct din click (asa o accepta si Safari).
+export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
+  const { data: r, error } = await supabase.from('rezervari').select('*, apartament:apartamente(id,nume,nota,adresa)').eq('id', rezervareId).single()
+  if (error || !r) throw new Error(error?.message || 'Rezervarea nu a fost găsită')
+  const apt = (r as any).apartament, aptId = apt?.id || r.apartament_id
+  const im = implicite(r)
+  const [, poza] = await Promise.all([incarcaFonturi(), aptId ? pozaApartament(aptId).then(p => incarcaImg(p.url)).catch(() => null) : Promise.resolve(null)])
+  const d: DateConfirmare = {
+    limba: 'ro', prenume: numeSalutImplicit(r.nume_client, r.canal), nume: String(r.nume_client || '').trim(), cod: codRezervare(r), apt: String(apt?.nume || '').trim(), adresa: String(apt?.adresa || '').trim(),
+    ci: r.data_checkin, co: r.data_checkout, oraCi: '15:00', oraCo: '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
+    total: im.totalImplicit, achitat: im.achitatImplicit, avansDePlata: im.avansDe, moneda: String(r.moneda || 'RON').toUpperCase(), totalBaza: null,
+    avansTermen: im.avansDe > 0 ? im.avansTermen : null,
+  }
+  const cv = document.createElement('canvas')
+  const blob = () => new Promise<Blob>((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('canvas')), 'image/png'))
+  deseneaza(cv, d, poza)
+  try { return await blob() } catch { deseneaza(cv, d, null); return await blob() }  // poza fara CORS -> fara poza
+}
+
+function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; apt: any; onClose: () => void }) {
+  const aptId = apt?.id || rezervare.apartament_id
+  const im0 = implicite(rezervare)
+  const totalImplicit = im0.totalImplicit
+  // platit = suma incasata; daca rezervarea e marcata „achitat” fara suma incasata, se considera achitata integral
+  // avansul trecut la rezervare are prioritate (cat timp rezervarea nu e marcata „Achitat”)
+  // „Neplătit” = nimic platit (Încasat efectiv e completat implicit cu totalul, deci nu se ia de acolo -> nu mai iese „Achitat integral”)
   const [limba, setLimba] = useState<Limba>('ro')
   const [prenume, setPrenume] = useState(() => numeSalutImplicit(rezervare.nume_client, rezervare.canal))
   const [oraCi, setOraCi] = useState('15:00')
   const [oraCo, setOraCo] = useState('11:00')
   const [oaspeti, setOaspeti] = useState(String(Number(rezervare.nr_persoane) || 1))
   const [total, setTotal] = useState(String(totalImplicit || ''))
-  const [achitat, setAchitat] = useState(String(Math.min(achitatImplicit, totalImplicit || achitatImplicit) || 0))
+  const [achitat, setAchitat] = useState(String(im0.achitatImplicit))
   // avans de plata (cerut direct: „când avem avans de plată, să apară și aici informația”): implicit ce mai lipseste din
   // „Avans de încasat” al rezervarii, cu termenul ei; se poate schimba / goli aici
-  const [avansDe, setAvansDe] = useState(() => { const l = Math.round((nr(rezervare.avans_cerut) - nr(rezervare.avans)) * 100) / 100; return rezervare.status_plata !== 'achitat' && l > 0 ? String(l) : '' })
+  const [avansDe, setAvansDe] = useState(im0.avansDe > 0 ? String(im0.avansDe) : '')
   // fara termen salvat: implicit azi, scris efectiv in camp (altfel Safari arata data de azi gri, dar pe poza nu aparea nimic)
-  const [avansTermen, setAvansTermen] = useState<string>(rezervare.avans_termen || (() => { const z = new Date(); return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}` })())
+  const [avansTermen, setAvansTermen] = useState<string>(im0.avansTermen)
   // moneda afisata pe confirmare (cerut direct: „să putem selecta să apară prețul și în euro sau alte monede”):
   // sumele se scriu in moneda rezervarii, se convertesc la cursul BNR al zilei; suma in moneda rezervarii ramane scrisa mic
   const monedaBaza = String(rezervare.moneda || 'RON').toUpperCase()
@@ -128,10 +163,8 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   useEffect(() => {
     if (!aptId) return
     ;(async () => {
-      const [{ data: s }, g] = await Promise.all([supabase.from('setari').select('valoare').eq('cheie', cheiePoza(aptId)).maybeSingle(), citesteGhid(aptId)])
-      const dinGhid = g ? [g.fundal, ...g.pasi.flatMap(p => p.media.filter(m => m.tip === 'img').map(m => m.url))].filter(Boolean) as string[] : []
-      setPozeGhid(Array.from(new Set(dinGhid)).slice(0, 8))
-      setPozaUrl(s?.valoare || dinGhid[0] || '')
+      const p = await pozaApartament(aptId)
+      setPozeGhid(p.dinGhid); setPozaUrl(p.url)
     })().catch(() => {})
   }, [aptId])
   useEffect(() => { let v = true; incarcaImg(pozaUrl).then(im => v && setPoza(im)); return () => { v = false } }, [pozaUrl])

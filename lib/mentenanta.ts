@@ -9,7 +9,9 @@ export type Mentenanta = { id: string; apt: string; de_la: string; pana_la: stri
   // blocare TEMPORARĂ pentru o posibilă rezervare (cerut direct: „blocăm o dată sau mai multe pentru o posibilă rezervare, dar cu
   // timp limitat; imediat ce timpul expiră, locația să devină din nou disponibilă”): aceeași listă, tip „temporar” + expira_la.
   // Nu trebuie șters nimic la expirare - oricine citește blocările (calendar, oferte, 5starDesk) o ignoră după expira_la.
-  tip?: 'mentenanta' | 'temporar'; expira_la?: string | null; client?: string; telefon?: string }
+  tip?: 'mentenanta' | 'temporar'; expira_la?: string | null; client?: string; telefon?: string
+  // rezervare temporară din Asistent (Update 316): prețul și oaspeții, ca „Fă rezervarea” să le precompleteze
+  pret?: number | null; persoane?: number | null; moneda?: string | null }
 
 export const CHEIE_MENTENANTA = 'blocari_mentenanta'
 
@@ -19,7 +21,7 @@ export function parseMentenanta(v: string | null | undefined): Mentenanta[] {
 export const eTemporara = (m: Pick<Mentenanta, 'tip'>) => m.tip === 'temporar'
 export const mentenantaActiva = (m: Mentenanta, acum: number = Date.now()) => !m.rezolvata_la && (!m.expira_la || Date.parse(m.expira_la) > acum)
 export const active = (lista: Mentenanta[], acum: number = Date.now()) => lista.filter(m => mentenantaActiva(m, acum))
-export const DURATE_TEMPORARE = [1, 3, 6, 12, 24, 48]   // ore
+export const DURATE_TEMPORARE = [1, 2, 3, 4, 6, 12, 24, 48]   // ore (sau alt număr de ore, scris de mână)
 // „2h 15m” / „45m” până la expirare
 export function ramas(expira_la: string, acum: number = Date.now()) {
   const min = Math.max(0, Math.round((Date.parse(expira_la) - acum) / 60000)), h = Math.floor(min / 60)

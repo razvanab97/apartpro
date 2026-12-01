@@ -4,14 +4,15 @@ import { usePathname } from 'next/navigation'
 import { supabase, getStorageUrl, type Apartament } from '@/lib/supabase'
 import { SELECT_REZERVARE, cuApartament, payloadRezervare, salveazaRezervare } from '@/lib/rezervareEdit'
 import RezervareEditor from '@/components/RezervareEditor'
-import ConfirmareClient from '@/components/ConfirmareClient'
+import ConfirmareClient, { pozaConfirmareRapida } from '@/components/ConfirmareClient'
 import { marcheazaEliberat, anuleazaEliberat } from '@/lib/eliberare'
+import { CHEIE_MENTENANTA, parseMentenanta, type Mentenanta } from '@/lib/mentenanta'
 import { textMultumireImplicit, VARIANTE_MULTUMIRE, alegeVariantaMultumire, MSG_RECENZIE_FB, marcheazaMesajZi } from '@/lib/sugestii'
 import { majuscule } from '@/lib/actIdentitate'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
 import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
-import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet } from 'lucide-react'
+import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet, Clock } from 'lucide-react'
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
 // anula / muta rezervari si pregati mesaje). Serverul (/api/agent) citeste baza si PROPUNE actiuni; aici le
@@ -127,6 +128,17 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
     if (error) throw new Error(error.message)
     return { text: `rezervare creată [[rez:${data.id}|${p.nume_client} · ${p.data_checkin} → ${p.data_checkout}]]`, undo: { tip: 'creare', id: data.id } }
   }
+  // rezervare temporară (Update 316): intră în blocările calendarului ca „ținută temporar” și expiră singură după N ore
+  if (c.actiune === 'temporar') {
+    const { data: s0 } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_MENTENANTA).maybeSingle()
+    const lista = parseMentenanta(s0?.valoare)
+    const expira = new Date(Date.now() + Number(p.ore) * 3600000)
+    const m: Mentenanta = { id: `m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, apt: p.apt, de_la: p.de_la, pana_la: p.pana_la, nota: p.nota || '', creat_la: new Date().toISOString(), rezolvata_la: null,
+      tip: 'temporar', expira_la: expira.toISOString(), client: p.client || '', telefon: p.telefon || '', pret: p.pret || null, persoane: p.persoane || null, moneda: p.moneda || 'RON' }
+    const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_MENTENANTA, valoare: JSON.stringify([...lista, m]) }, { onConflict: 'cheie' })
+    if (error) throw new Error(error.message)
+    return { text: `perioada e ținută până ${expira.toLocaleDateString('ro-RO', { weekday: 'short', day: 'numeric', month: 'short' })} la ${expira.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}, apoi se eliberează singură (o transformi în rezervare din Calendar → „Fă rezervarea”)`, undo: { tip: 'temporar', id: m.id } }
+  }
   if (c.actiune === 'task') {
     const { data, error } = await supabase.from('taskuri').insert({ ...p, status: 'de_facut', impact_score: 5, effort_score: 5, priority_score: 5 }).select('id').single()
     if (error) throw new Error(error.message)
@@ -176,6 +188,13 @@ async function anuleazaActiune(u: any) {
     return
   }
   if (u.tip === 'eliberare') { await anuleazaEliberat(u.apartament_id, u.data, u.prev); return }
+  if (u.tip === 'temporar') {
+    const { data: s0 } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_MENTENANTA).maybeSingle()
+    const lista = parseMentenanta(s0?.valoare).map(x => x.id === u.id ? { ...x, rezolvata_la: new Date().toISOString() } : x)
+    const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_MENTENANTA, valoare: JSON.stringify(lista) }, { onConflict: 'cheie' })
+    if (error) throw new Error(error.message)
+    return
+  }
   if (u.tip === 'task') { const { error } = await supabase.from('taskuri').delete().eq('id', u.id); if (error) throw new Error(error.message); return }
   if (u.tip === 'camp') { const { error } = await supabase.from('rezervari').update(u.prev).setHeader('x-sursa', 'asistent').eq('id', u.id); if (error) throw new Error(error.message); return }
   const [{ data: r }, apts] = await Promise.all([supabase.from('rezervari').select(SELECT_REZERVARE).eq('id', u.id).single(), incarcaApts()])
@@ -202,6 +221,15 @@ function Copiaza({ v, eticheta, mic }: { v: string; eticheta?: ReactNode; mic?: 
 }
 
 // ── text: **bold**, liste, [[rez:ID|eticheta]] -> buton care deschide rezervarea; linkuri si `valori` -> buton Copiază ──
+// notele din chat: reamintirile și facturile au alte culori, discrete (Update 316, cerut direct: „să avem alte culori la
+// reamintire și facturi, dar nu accentuat, doar să fie alte culori”); restul ca înainte
+function tonNota(t: string): { bg: string; c: string; bord?: string } {
+  const x = String(t || '').trimStart()
+  if (x.startsWith('⏰')) return { bg: 'rgba(251,191,36,0.07)', c: '#EEDDB0', bord: 'rgba(251,191,36,0.16)' }
+  if (x.startsWith('📄') || x.startsWith('🧾')) return { bg: 'rgba(45,212,191,0.07)', c: '#BDE8E0', bord: 'rgba(45,212,191,0.16)' }
+  return { bg: 'rgba(124,155,255,0.08)', c: '#C7D2FE' }
+}
+
 function Text({ t, onRez }: { t: string; onRez: (id: string) => void }) {
   const linii = t.split('\n')
   const inline = (s: string, k: number): ReactNode[] => {
@@ -228,7 +256,7 @@ function Text({ t, onRez }: { t: string; onRez: (id: string) => void }) {
   })}</>
 }
 
-const ICON: Record<string, any> = { plata_facturi: Wallet, factura_noua: Receipt, creare: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen }
+const ICON: Record<string, any> = { plata_facturi: Wallet, factura_noua: Receipt, creare: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen, temporar: Clock }
 
 export default function Agent() {
   const pathname = usePathname()
@@ -239,6 +267,16 @@ export default function Agent() {
   const [ctx, setCtx] = useState<Ctx>(null)
   const [rezDeschisa, setRezDeschisa] = useState<string | null>(null)
   const [confId, setConfId] = useState<string | null>(null)
+  const [eroarePoza, setEroarePoza] = useState<Record<string, string>>({})
+  // poza de confirmare copiata direct (Promise in ClipboardItem, pornit sincron din click - asa merge si in Safari)
+  function copiazaPozaConfirmare(rezervareId: string, k: string) {
+    setEroarePoza(e => ({ ...e, [k]: '' }))
+    try {
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': pozaConfirmareRapida(rezervareId) })])
+        .then(() => { setCopiatK('poza-' + k); setTimeout(() => setCopiatK(x => x === 'poza-' + k ? null : x), 2600) })
+        .catch(() => setEroarePoza(e => ({ ...e, [k]: 'Browserul n-a permis copierea — apasă „Deschide confirmarea” și „Copiază poza” de acolo.' })))
+    } catch { setEroarePoza(e => ({ ...e, [k]: 'Browserul n-a permis copierea — apasă „Deschide confirmarea”.' })) }
+  }
   const [jurnal, setJurnal] = useState<Jurnal[] | null>(null)
   const [listening, setListening] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -365,7 +403,7 @@ export default function Agent() {
       const jid = Math.random().toString(36).slice(2, 10)
       const j = await citesteJurnal()
       await scrieJurnal([{ id: jid, ts: Date.now(), actiune: c.actiune, titlu: c.titlu, descriere: c.actiune === 'factura_noua' ? text : (c.randuri || []).map((r: any[]) => `${r[0]}: ${r[1] ? r[1] + ' → ' : ''}${r[2]}`).join(' · '), undo }, ...j])
-      actualizeazaCard(mi, ci, { stare: 'gata', info: text.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1'), jurnalId: jid })
+      actualizeazaCard(mi, ci, { stare: 'gata', info: text.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1'), jurnalId: jid, ...(c.actiune === 'creare' && (undo as any)?.id ? { rezervareCreata: (undo as any).id } : {}) })
       setMsgs(ms => [...ms, { role: 'assistant', content: `✓ Gata: ${text}.`, ts: Date.now(), nota: true }])
       // dupa plecare: recomandarea de a trimite mesajul de multumire (cerut direct: „când se setează check-out-ul făcut,
       // să apară și recomandarea să trimitem mesajul de mulțumire”) - acelasi text ca in „Mesaje de azi” → Mulțumiri
@@ -527,7 +565,7 @@ export default function Agent() {
   function cardActiune(c: Card, mi: number, ci: number) {
     const Ic = ICON[c.actiune] || Sparkles
     const k = `${mi}-${ci}`
-    const culoare = c.actiune === 'anulare' ? '#F87171' : c.actiune === 'creare' ? '#4ADE80' : '#7BC8FF'
+    const culoare = c.actiune === 'anulare' ? '#F87171' : c.actiune === 'creare' ? '#4ADE80' : c.actiune === 'temporar' ? '#FCD34D' : '#7BC8FF'
     return (
       <div key={ci} style={{ marginTop: 8, borderRadius: 14, border: `1px solid ${c.stare === 'gata' ? 'rgba(74,222,128,0.4)' : 'rgba(159,215,255,0.18)'}`, background: 'rgba(14,27,48,0.85)', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderBottom: '1px solid rgba(159,215,255,0.08)' }}>
@@ -553,6 +591,13 @@ export default function Agent() {
               ? <button disabled={busy === k} onClick={() => confirma(mi, ci, true)} style={{ ...btn('rgba(245,158,11,0.15)', '#FCD34D', 'rgba(245,158,11,0.45)'), flex: 1 }}>{busy === k ? <Loader2 size={13} className="ag-spin" /> : null} Confirmă oricum</button>
               : <button disabled={busy === k} onClick={() => confirma(mi, ci)} style={{ ...btn('linear-gradient(135deg,#22C55E,#16A34A)', '#FFFFFF', 'transparent'), flex: 1 }}>{busy === k ? <Loader2 size={13} className="ag-spin" /> : <Check size={14} />} Confirmă</button>}
             <button onClick={() => actualizeazaCard(mi, ci, { stare: 'renuntat' })} style={btn('transparent', 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)')}>Renunță</button>
+          </div>
+        )}
+        {c.stare === 'gata' && c.actiune === 'creare' && c.rezervareCreata && (
+          <div data-confirmare-rapida style={{ display: 'flex', gap: 6, padding: '0 12px 8px', flexWrap: 'wrap' }}>
+            <button data-copiaza-poza-confirmare onClick={() => copiazaPozaConfirmare(c.rezervareCreata, k)} style={{ ...btn('linear-gradient(135deg,#7C3AED,#2563EB)', '#FFFFFF', 'transparent'), flex: 1.4 }}>{copiatK === 'poza-' + k ? <Check size={13} /> : <Copy size={13} />} {copiatK === 'poza-' + k ? 'Poza copiată — lipește-o în WhatsApp' : 'Copiază poza de confirmare'}</button>
+            <button onClick={() => setConfId(c.rezervareCreata)} style={{ ...btn('transparent', '#7DD3FC', 'rgba(56,189,248,0.35)'), flex: 1 }}>✦ Deschide confirmarea</button>
+            {eroarePoza[k] && <div style={{ flexBasis: '100%', fontSize: 11.5, color: '#FCD34D' }}>{eroarePoza[k]}</div>}
           </div>
         )}
         {c.stare === 'gata' && c.jurnalId && (
@@ -673,11 +718,11 @@ export default function Agent() {
                   {ctx && <button onClick={() => trimite('Ce trebuie să știu despre rezervarea asta și ce mesaj ar trebui să-i trimit clientului acum?')} style={{ ...btn('rgba(139,92,246,0.1)', '#C4B5FD', 'rgba(139,92,246,0.3)'), justifyContent: 'flex-start', fontWeight: 600 }}>📌 Ce fac cu rezervarea de pe ecran?</button>}
                 </div>
               </div>
-            ) : msgs.map((m, mi) => (
+            ) : msgs.map((m, mi) => { const tn = m.nota ? tonNota(m.content) : null; return (
               <div key={mi} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'stretch', maxWidth: m.role === 'user' ? '85%' : '100%' }}>
                 <div style={{ padding: m.role === 'user' ? '8px 12px' : m.nota ? '6px 10px' : '2px 0', borderRadius: 13, fontSize: m.nota ? 12 : 13.5, lineHeight: 1.55,
-                  background: m.role === 'user' ? 'linear-gradient(135deg,#2563EB,#4F46E5)' : m.nota ? 'rgba(124,155,255,0.08)' : 'transparent',
-                  color: m.role === 'user' ? '#FFFFFF' : m.nota ? '#C7D2FE' : 'rgba(232,244,255,0.92)', whiteSpace: m.role === 'user' ? 'pre-wrap' : undefined }}>
+                  background: m.role === 'user' ? 'linear-gradient(135deg,#2563EB,#4F46E5)' : tn ? tn.bg : 'transparent', ...(tn?.bord ? { border: `1px solid ${tn.bord}` } : {}),
+                  color: m.role === 'user' ? '#FFFFFF' : tn ? tn.c : 'rgba(232,244,255,0.92)', whiteSpace: m.role === 'user' ? 'pre-wrap' : undefined }}>
                   {m.role === 'user' && m.imagini?.length ? <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>{m.imagini.map((src, k) => <img key={k} src={src} alt="" style={{ width: 46, height: 64, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: '1px solid rgba(255,255,255,0.35)' }} />)}</div> : null}
                   {m.role === 'user' && m.facturi?.length ? <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>{m.facturi.map((f, k) => <span key={k} data-factura-atasata title={f.eroare || ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 7, fontSize: 11.5, background: 'rgba(255,255,255,0.14)', border: `1px solid ${f.eroare ? 'rgba(248,113,113,0.7)' : 'rgba(255,255,255,0.3)'}`, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><FileText size={11} /> {f.nume_fisier}{f.eroare ? ' ⚠' : ''}</span>)}</div> : null}
                   {m.role === 'user' ? m.content : <Text t={m.content} onRez={setRezDeschisa} />}
@@ -693,7 +738,7 @@ export default function Agent() {
                   : c.tip === 'confirmare' ? <button key={ci} onClick={() => setConfId(c.rezervare_id)} style={{ ...btn('linear-gradient(135deg,rgba(37,99,235,0.2),rgba(124,58,237,0.2))', '#7DD3FC', 'rgba(56,189,248,0.4)'), marginTop: 8, width: '100%' }}>✦ Deschide confirmarea pentru {c.titlu} (poză / PDF)</button>
                   : null)}
               </div>
-            ))}
+            ) })}
             {loading && <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'rgba(186,214,255,0.6)' }}><Loader2 size={14} className="ag-spin" /> {pasIncarcare || 'Mă uit în sistem…'}</div>}
             <div ref={endRef} />
           </div>

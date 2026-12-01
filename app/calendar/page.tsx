@@ -367,7 +367,7 @@ export default function CalendarPage() {
   async function elibereazaHold(id:string){ if(await scrieMentenante(l=>l.map(x=>x.id===id?{...x,rezolvata_la:new Date().toISOString()}:x))) setMentSel(null) }
   function holdInRezervare(m:Mentenanta){
     const co=isoDate(+m.pana_la.slice(0,4),+m.pana_la.slice(5,7)-1,+m.pana_la.slice(8,10)+1)
-    setNewRez({ aptId:m.apt, nume:m.client||'', telefon:m.telefon||'', pret:'', moneda:'RON', checkin:m.de_la, checkout:co, cnp:'', notite:m.nota||'', persoane:'' })
+    setNewRez({ aptId:m.apt, nume:m.client||'', telefon:m.telefon||'', pret:m.pret?String(m.pret):'', moneda:m.moneda||'RON', checkin:m.de_la, checkout:co, cnp:'', notite:m.nota||'', persoane:m.persoane?String(m.persoane):'' })
     setHoldConvertit(m.id); setMentSel(null); setSaveError(null); setPanel('new')
   }
   const mentActiveLista = mentActive(mentenante, acum)
@@ -964,6 +964,9 @@ export default function CalendarPage() {
                     <span style={lbl}>Cât timp le ții? Apoi se eliberează singure</span>
                     <div style={{ display:'flex',gap:6,flexWrap:'wrap' as const }}>
                       {DURATE_TEMPORARE.map(o=><button key={o} type="button" data-hold-ore={o} onClick={()=>setMentForm(f=>f&&{...f,ore:o})} style={{ padding:'7px 11px',borderRadius:8,fontSize:12.5,fontWeight:700,cursor:'pointer',border:`1px solid ${mentForm.ore===o?'rgba(251,191,36,0.8)':'rgba(159,215,255,0.2)'}`,background:mentForm.ore===o?'rgba(245,158,11,0.2)':'transparent',color:mentForm.ore===o?'#FDE68A':'rgba(214,228,244,0.75)' }}>{o<24?`${o} ${o===1?'oră':'ore'}`:`${o/24} ${o===24?'zi':'zile'}`}</button>)}
+                      {/* alt număr de ore (Update 316, cerut direct: „rezervări limitate ca timp, ex. 4 ore, și să setăm asta”) */}
+                      <label style={{ display:'inline-flex',alignItems:'center',gap:5,fontSize:12,color:'rgba(214,228,244,0.7)' }}>sau
+                        <input data-hold-ore-alt type="number" min={1} max={720} inputMode="numeric" value={DURATE_TEMPORARE.includes(mentForm.ore)?'':String(mentForm.ore||'')} placeholder="ore" onChange={e=>{ const v=Math.round(Number(e.target.value)); setMentForm(f=>f&&{...f,ore:v>0?Math.min(720,v):0}) }} style={{ width:64,padding:'6px 8px',fontSize:12.5 }}/> ore</label>
                     </div>
                     <div style={{ fontSize:12,color:'rgba(214,228,244,0.6)',marginTop:6 }}>{nopti>0?`${nopti} ${nopti===1?'noapte ținută':'nopți ținute'} până ${expira.toLocaleDateString('ro-RO',{weekday:'short',day:'numeric',month:'short'})} la ${expira.toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'})} — apoi locația e din nou disponibilă.`:'—'}</div>
                   </div>
