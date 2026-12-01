@@ -116,6 +116,8 @@ export default function CalendarPage() {
   // modul „Prețuri” (Update 328): panoul de modificare + reîncărcarea după salvare
   const [panouPret, setPanouPret] = useState<{aptId:string;de:string;pana:string}|null>(null)
   const [versPret, setVersPret] = useState(0)
+  const tragPret = useRef<{aptId:string;de:string}|null>(null)
+  useEffect(()=>{ const f=()=>{ tragPret.current=null }; window.addEventListener('mouseup',f); return ()=>window.removeEventListener('mouseup',f) },[])
   const [tooltip, setTooltip]   = useState<{rez:Rez;x:number;y:number}|null>(null)
   const [culoareSalvez, setCuloareSalvez] = useState(false)
   const [latEcran, setLatEcran] = useState(0)
@@ -740,8 +742,9 @@ export default function CalendarPage() {
                         onMouseDown={e=>{
                           if(r){return} // nu incep drag pe rezervare existenta
                           if(mobil&&(previz||tooltip)){ e.preventDefault(); setPreviz(null); setTooltip(null); return }
-                          // telefon, modul Prețuri: atingerea deschide direct panoul de preț pe ziua aceea (zilele se extind din panou)
-                          if(mobil&&viewMode==='pret'){ e.preventDefault(); setPanouPret({aptId:apt.id,de:ds,pana:ds}); return }
+                          // modul Prețuri: apăsarea deschide direct panoul de preț pe ziua aceea; pe calculator, trăgând peste
+                          // zilele următoare se extinde perioada (pe telefon - din panou). Fără selecția de rezervare nouă (Update 334)
+                          if(viewMode==='pret'){ e.preventDefault(); setPanouPret({aptId:apt.id,de:ds,pana:ds}); tragPret.current=mobil?null:{aptId:apt.id,de:ds}; return }
                           e.preventDefault()
                           setDragStart({aptId:apt.id,day:d})
                           setDragEnd(d)
@@ -749,6 +752,7 @@ export default function CalendarPage() {
                           setPanel(null)
                         }}
                         onMouseEnter={()=>{
+                          const tp=tragPret.current; if(viewMode==='pret' && tp && tp.aptId===apt.id && ds>=tp.de){ setPanouPret(p=>p&&{...p,pana:ds}); return }
                           if(isDragging && dragStart?.aptId===apt.id) setDragEnd(d)
                         }}
                         onMouseUp={()=>{
@@ -764,7 +768,7 @@ export default function CalendarPage() {
                         style={{ width:COL_W, flexShrink:0, height:ROW_H, position:'relative', background:cellBg, borderRight:`1px solid rgba(159,215,255,${isWk?'0.08':'0.04'})`, borderLeft: d===days+1 ? '2px solid rgba(167,139,250,0.45)' : isT ? '2px solid rgba(74,222,128,0.55)' : undefined, cursor:r?'default':'crosshair', transition:'background .05s' }}>
 
                         {/* modul Prețuri: prețul de pe Booking pe zilele libere, de azi încolo */}
-                        {viewMode==='pret' && !r && !tail && ds>=today && preturi[apt.id]?.[ds]?.stare==='liber' && <CelulaPret p={preturi[apt.id][ds]} mobil={mobil}/>}
+                        {viewMode==='pret' && !r && ds>=today && preturi[apt.id]?.[ds]?.stare==='liber' && <CelulaPret p={preturi[apt.id][ds]} mobil={mobil} stanga={tail ? COL_W/2 : 0}/>}
                         {viewMode==='pret' && panouPret?.aptId===apt.id && ds>=panouPret.de && ds<=panouPret.pana && <div style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
 
                         {/* Reservation bar */}

@@ -54,12 +54,13 @@ export function usePreturiCalendar(activ: boolean, aptIds: string[], de: string,
 }
 
 // celula: prețul pe Booking + minimul de nopți (doar zile libere, de azi încolo)
-export function CelulaPret({ p, mobil }: { p?: PretZi; mobil: boolean }) {
+// stanga = loc lăsat marcajului „CO” (plecarea din ziua 1 a lunii ocupă jumătatea stângă a celulei, Update 334)
+export function CelulaPret({ p, mobil, stanga = 0 }: { p?: PretZi; mobil: boolean; stanga?: number }) {
   if (!p) return null
   return (
-    <div data-pret-zi={p.lista} data-manual={p.manual ? 'da' : undefined} style={{ position: 'absolute', inset: '6px 3px', borderRadius: 7, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', zIndex: 1,
+    <div data-pret-zi={p.lista} data-manual={p.manual ? 'da' : undefined} style={{ position: 'absolute', top: 6, bottom: 6, left: 3 + stanga, right: 3, borderRadius: 7, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', zIndex: 1,
       background: p.manual ? 'rgba(251,191,36,0.12)' : 'rgba(77,163,255,0.07)', border: `1px solid ${p.manual ? 'rgba(251,191,36,0.45)' : 'rgba(77,163,255,0.18)'}` }}>
-      <span style={{ fontSize: mobil ? 12 : 13, fontWeight: 800, color: p.manual ? '#FCD34D' : '#BFE3FF', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{p.manual ? '✏️' : ''}{p.lista}</span>
+      <span style={{ fontSize: stanga ? 11 : mobil ? 12 : 13, fontWeight: 800, color: p.manual ? '#FCD34D' : '#BFE3FF', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{p.manual && !stanga ? '✏️' : ''}{p.lista}</span>
       {p.min > 1 && <span style={{ fontSize: 9.5, color: 'rgba(159,215,255,0.55)', lineHeight: 1.1 }}>min {p.min}n</span>}
     </div>
   )
