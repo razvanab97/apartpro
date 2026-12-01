@@ -6,8 +6,7 @@ import { Card } from '@/components/ui'
 import { CHEI_BLOCARE, blocariDinSetari } from '@/lib/mentenanta'
 import {
   CHEIE_TARIFE, CANALE, IMPLICIT, COMENZI_RAPIDE, parseTarife, pretLista, prag, recomandat, minimEfectiv, calculeazaZile,
-  parseazaComanda, plusZile, zz, ziSapt, fereastraDeparte, urmatoareaCerere, ZILE_IASI, ZILE_SAPT, type SetariTarife, type TarifApt, type Ajustare, type Canal, type ZiPret, type ZiCerere,
-} from '@/lib/tarife'
+  parseazaComanda, plusZile, zz, ziSapt, fereastraDeparte, urmatoareaCerere, ZILE_IASI, ZILE_SAPT, type SetariTarife, type TarifApt, type Ajustare, type Canal, type ZiPret, type ZiCerere, setPretManual, pretManual, netPentruLista } from '@/lib/tarife'
 
 // Setare prețuri (vezi lib/tarife.ts). O singură pagină, de sus în jos: comandă rapidă → comisioane platforme → prețul
 // pe apartament (ce încasezi, ce apare pe Booking / Airbnb / site) → strategii smart → perioade speciale → calendarul de
@@ -50,6 +49,9 @@ export default function TarifePage() {
   const [perForm, setPerForm] = useState<Omit<Ajustare, 'id'> | null>(null)
   const [zcForm, setZcForm] = useState<Omit<ZiCerere, 'id'> | null>(null)
   const [lunaCal, setLunaCal] = useState(0)   // 0 = luna curenta ... 12
+  // grila de prețuri (Update 321): apartamente × zile, editabilă direct
+  const [grDe, setGrDe] = useState(0), [grZile, setGrZile] = useState(14), [grCanal, setGrCanal] = useState<'net' | Canal>('net')
+  const [grEdit, setGrEdit] = useState<string | null>(null)
 
   async function load() {
     setEroare('')
@@ -95,7 +97,7 @@ export default function TarifePage() {
     if (await salveaza({ ...set, ajustari: [...set.ajustari, ...noi] }, `Aplicat: ${prev.descriere}`)) setCmd('')
   }
   const stergeAj = (id: string) => salveaza({ ...set, ajustari: set.ajustari.filter(a => a.id !== id) }, 'Șters ✓')
-  const ajActive = set.ajustari.filter(a => a.pana_la >= azi).sort((a, b) => a.de_la.localeCompare(b.de_la))
+  const ajActive = set.ajustari.filter(a => a.pana_la >= azi && a.sursa !== 'manual').sort((a, b) => a.de_la.localeCompare(b.de_la))
   const numeApt = (id: string) => id === 'toate' ? 'toate locațiile' : (apts.find(a => a.id === id)?.nota || scurt(apts.find(a => a.id === id)?.nume || '?'))
   const valTxt = (a: Pick<Ajustare, 'tip' | 'valoare'>) => a.tip === 'fix' ? `${a.valoare} lei fix` : `${a.valoare > 0 ? '+' : '−'}${Math.abs(a.valoare)}${a.tip === 'procent' ? '%' : ' lei'}`
 
@@ -302,6 +304,73 @@ export default function TarifePage() {
               <button onClick={() => stergeAj(a.id)} style={{ ...btn, padding: '3px 9px', marginLeft: 'auto', color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕</button>
             </div>)}
           </div>
+        </Card>
+
+        {/* 5b · GRILA PRETURI - editare directa pe apartament si zi */}
+        <Card style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+            <div><div style={h2}>✏️ Grilă prețuri — editează direct pe apartament și zi</div>
+              <div style={sub}>Apasă pe un preț, scrie-l și Enter: se salvează imediat și devine prețul final al acelei nopți (regulile smart nu-l mai schimbă). Golești câmpul ca să revii la prețul calculat. Galben = pus de mână.</div></div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {([['net', 'Încasat'], ...CANALE.map(c => [c.k, c.nume])] as [string, string][]).map(([k, n]) => <button key={k} data-gr-canal={k} onClick={() => setGrCanal(k as any)} style={{ ...btn, padding: '4px 10px', fontSize: 12, borderColor: grCanal === k ? '#7BC8FF' : C.line, background: grCanal === k ? 'rgba(77,163,255,0.15)' : 'transparent' }}>{n}</button>)}
+            </div>
+          </div>
+          {(() => {
+            const de = plusZile(azi, grDe), zileGr = Array.from({ length: grZile }, (_, i) => plusZile(de, i))
+            const canalS = grCanal === 'net' ? null : set.canale[grCanal]
+            const afis = (net: number) => canalS ? pretLista(net, canalS) : Math.round(net)
+            const randuri = apts.map(a => ({ a, z: calculeazaZile({ aptId: a.id, t: tarif(a), set, rez, blocari: bl, azi, de, zile: grZile }) }))
+            const salveazaCel = async (a: Apt, zi: string, txt: string) => {
+              setGrEdit(null)
+              const v = txt.trim() === '' ? null : Number(txt.replace(',', '.'))
+              if (v != null && !(v > 0)) return
+              const vechi = pretManual(set, a.id, zi)
+              const net = v == null ? null : canalS ? netPentruLista(v, canalS) : Math.round(v)
+              if (net === vechi) return
+              await salveaza(setPretManual(set, a.id, zi, net), net == null ? `${a.nota || scurt(a.nume)} · ${zz(zi)}: revenit la prețul calculat ✓` : `${a.nota || scurt(a.nume)} · ${zz(zi)}: ${net} lei încasat${canalS ? ` (${v} pe ${CANALE.find(c => c.k === grCanal)?.nume})` : ''} ✓`)
+            }
+            const nMan = set.ajustari.filter(x => x.sursa === 'manual' && x.pana_la >= azi).length
+            return <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 8px', flexWrap: 'wrap' }}>
+                <button data-gr-prev disabled={grDe <= 0} onClick={() => setGrDe(d => Math.max(0, d - grZile))} style={{ ...btn, padding: '4px 10px', opacity: grDe <= 0 ? 0.4 : 1 }}>‹</button>
+                <b data-gr-interval style={{ fontSize: 13, color: C.text }}>{zz(zileGr[0])} – {zz(zileGr[zileGr.length - 1])}</b>
+                <button data-gr-next disabled={grDe >= 350} onClick={() => setGrDe(d => Math.min(351, d + grZile))} style={{ ...btn, padding: '4px 10px' }}>›</button>
+                {grDe > 0 && <button onClick={() => setGrDe(0)} style={{ ...btn, padding: '4px 10px', fontSize: 12 }}>Azi</button>}
+                <span style={{ flex: 1 }} />
+                {[7, 14, 30].map(n => <button key={n} data-gr-zile={n} onClick={() => setGrZile(n)} style={{ ...btn, padding: '4px 9px', fontSize: 12, borderColor: grZile === n ? '#7BC8FF' : C.line }}>{n} zile</button>)}
+              </div>
+              <div style={{ overflowX: 'auto', border: `1px solid ${C.line}`, borderRadius: 10 }}>
+                <table data-grila-preturi style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, minWidth: '100%' }}>
+                  <thead><tr>
+                    <th style={{ position: 'sticky', left: 0, zIndex: 2, background: '#0B1626', padding: '6px 8px', textAlign: 'left', color: C.faint, fontSize: 11 }}>Apt.</th>
+                    {zileGr.map(z => { const d = ziSapt(z); return <th key={z} style={{ padding: '5px 2px', minWidth: 52, color: d === 5 || d === 6 ? C.warn : C.faint, fontSize: 10.5, fontWeight: 700, whiteSpace: 'nowrap', borderLeft: `1px solid ${C.line}` }}>{ZS[d]}<br />{zz(z)}</th> })}
+                  </tr></thead>
+                  <tbody>{randuri.map(({ a, z }) => (
+                    <tr key={a.id} data-gr-apt={a.nota || scurt(a.nume)}>
+                      <td style={{ position: 'sticky', left: 0, zIndex: 1, background: '#0B1626', padding: '4px 8px', fontWeight: 700, color: C.text, whiteSpace: 'nowrap', borderTop: `1px solid ${C.line}` }} title={scurt(a.nume)}>{a.nota || scurt(a.nume).slice(0, 12)}</td>
+                      {z.map(d => { const k = a.id + '|' + d.zi, man = pretManual(set, a.id, d.zi) != null, ed = grEdit === k
+                        return <td key={d.zi} data-gr-cel={`${a.nota || scurt(a.nume)}|${d.zi}`} data-manual={man ? 'da' : 'nu'} onClick={() => { if (!ed) setGrEdit(k) }}
+                          title={d.stare !== 'liber' ? (d.stare === 'ocupat' ? 'Ocupat' : d.motivBlocare || 'Blocat') : d.motive.join(' · ') || 'Prețul de bază'}
+                          style={{ padding: 2, textAlign: 'center', borderTop: `1px solid ${C.line}`, borderLeft: `1px solid ${C.line}`, cursor: 'pointer', background: man ? 'rgba(251,191,36,0.12)' : d.stare === 'ocupat' ? 'rgba(77,163,255,0.08)' : d.stare === 'blocat' ? 'rgba(245,158,11,0.06)' : 'transparent' }}>
+                          {ed ? <input data-gr-input autoFocus type="number" inputMode="numeric" defaultValue={d.net > 0 ? afis(d.net) : ''}
+                              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setGrEdit(null) } }}
+                              onBlur={e => { if (grEdit === k) salveazaCel(a, d.zi, e.target.value) }}
+                              style={{ width: 52, padding: '4px 2px', fontSize: 12, textAlign: 'center', borderRadius: 6, border: '1px solid #7BC8FF', background: '#0A1424', color: C.text, MozAppearance: 'textfield' as any }} />
+                            : <div style={{ padding: '4px 0', fontVariantNumeric: 'tabular-nums', fontWeight: man ? 800 : 600, color: man ? C.warn : d.stare === 'liber' ? C.text : C.faint }}>
+                                {d.net > 0 ? afis(d.net) : <span style={{ color: C.faint }}>—</span>}
+                                {d.stare !== 'liber' && <div style={{ fontSize: 9, color: d.stare === 'ocupat' ? '#7BC8FF' : C.warn }}>{d.stare === 'ocupat' ? 'ocupat' : (d.motivBlocare || 'blocat').slice(0, 2)}</div>}
+                              </div>}
+                        </td> })}
+                    </tr>))}</tbody>
+                </table>
+              </div>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 11, color: C.faint, marginTop: 8 }}>
+                <span>Valori: {grCanal === 'net' ? 'cât încasezi pe noapte' : `prețul afișat pe ${CANALE.find(c => c.k === grCanal)?.nume} (scrii prețul de listă, se salvează încasatul)`}</span>
+                <span><b style={{ color: C.warn }}>■</b> pus de mână</span><span><b style={{ color: '#7BC8FF' }}>■</b> ocupat</span>
+                {nMan > 0 && <button data-gr-sterge-toate onClick={() => salveaza({ ...set, ajustari: set.ajustari.filter(x => x.sursa !== 'manual') }, 'Prețurile puse de mână au fost șterse ✓')} style={{ ...btn, padding: '3px 9px', fontSize: 11, color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕ Șterge toate prețurile puse de mână ({nMan})</button>}
+              </div>
+            </>
+          })()}
         </Card>
 
         {/* 6 · CALENDAR PRETURI */}

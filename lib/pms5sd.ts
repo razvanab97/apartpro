@@ -53,9 +53,10 @@ export function allocation(apts: Apt[], rez: Rez[], blocari: Blocare[], de: stri
 // pentru un apartament -> prețul standard (ca înainte); fără niciun preț -> nimic.
 export function rates(apts: Apt[], de: string, zile: number, t?: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }, excluse: string[] = []) {
   return apartamenteActive(apts, excluse).map(a => {
-    const ta = t?.set.apts[a.id]
-    if (t && ta && Number(ta.pret) > 0) {
-      const z = calculeazaZile({ aptId: a.id, t: ta, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })
+    const ta = t?.set.apts[a.id], areMan = !!t?.set.ajustari.some(x => x.sursa === 'manual' && x.apt === a.id)
+    if (t && ((ta && Number(ta.pret) > 0) || areMan)) {
+      const ta2 = ta || { pret: 0 }
+      const z = calculeazaZile({ aptId: a.id, t: ta2, set: t.set, rez: t.rez as any, blocari: t.blocari, azi: t.azi, de, zile })
       return { RoomTypeId: a.id, RatePlanId: RATE_PLAN.RatePlanId, Entry: z.filter(x => x.net > 0).map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[t.set.trimis5sd])) })) }
     }
     if (!(Number(a.pret_standard) > 0)) return null

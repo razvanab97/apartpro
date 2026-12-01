@@ -17,7 +17,7 @@ export type SetareCanal = { comision: number; reducere: number }
 export type TarifApt = { pret: number; minim?: number | null; minNopti?: number | null; costLunar?: number | null }
 // o ajustare pe o perioadă: perioadă specială (sărbători, evenimente) sau comandă rapidă
 // tip: procent (+/-%), suma (+/- lei la net), fix (prețul net devine exact valoarea)
-export type Ajustare = { id: string; nume: string; de_la: string; pana_la: string; apt: string; tip: 'procent' | 'suma' | 'fix'; valoare: number; minNopti?: number | null; sursa?: 'perioada' | 'comanda'; creat_la?: string }
+export type Ajustare = { id: string; nume: string; de_la: string; pana_la: string; apt: string; tip: 'procent' | 'suma' | 'fix'; valoare: number; minNopti?: number | null; sursa?: 'perioada' | 'comanda' | 'manual'; creat_la?: string }
 // Update 312 (cerut direct: „preț crescător de duminică până sâmbătă, cu vineri și sâmbătă mai ridicate; prețurile pe întreg
 // anul, cu 10% mai mare și minim 2 nopți pentru lunile 3-7 anul viitor, iar cu cât trece o lună regula trece la 4-8, ca să avem
 // mereu deschis, dar cu prețuri și rezervări cu sens, să nu ne blocheze o singură zi; zile pe an în Iași cu cerere mai mare”):
@@ -125,6 +125,14 @@ export const zz = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 export const factorCanal = (s: SetareCanal) => Math.max(0.05, (1 - s.comision / 100) * (1 - s.reducere / 100))
 export const pretLista = (net: number, s: SetareCanal) => net > 0 ? Math.ceil(net / factorCanal(s)) : 0
 export const incasatDinLista = (lista: number, s: SetareCanal) => Math.round(lista * factorCanal(s))
+// încasatul întreg pentru care prețul de listă iese EXACT cel scris (grila, Update 321): 350 pe Booking rămâne 350, nu 351
+// (cu bani, ca nu orice preț de listă se obține dintr-un încasat întreg - la Booking pasul e ~1,3 lei)
+export function netPentruLista(lista: number, s: SetareCanal) {
+  let n = Math.round(lista * factorCanal(s) * 100) / 100
+  for (let i = 0; i < 5 && pretLista(n, s) > lista; i++) n = Math.round((n - 0.01) * 100) / 100
+  for (let i = 0; i < 5 && pretLista(n, s) < lista; i++) n = Math.round((n + 0.01) * 100) / 100
+  return n
+}
 
 // ── cheltuieli: pragul de acoperire pe noapte vândută și prețul recomandat
 export function prag(costLunar: number, ocupareTinta: number) { return costLunar > 0 && ocupareTinta > 0 ? Math.ceil(costLunar / (30 * ocupareTinta / 100)) : 0 }
@@ -178,7 +186,9 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
       if (oc >= sm.ocupare.prag) { net *= 1 + sm.ocupare.procent / 100; motive.push(`Luna e ocupată ${oc}% → +${sm.ocupare.procent}%`) }
     }
     // perioade speciale și comenzi rapide: întâi prețul fix (cel mai nou), apoi procentele și sumele, în ordinea adăugării
-    const aj = ajustariPentru(set.ajustari, aptId, zi)
+    // prețul pus de mână în grilă (Update 321) e FINAL: nu se mai aplică nimic peste el (vezi la final)
+    const ajToate = ajustariPentru(set.ajustari, aptId, zi), man = ajToate.filter(a => a.sursa === 'manual' && a.apt === aptId).pop()
+    const aj = ajToate.filter(a => a.sursa !== 'manual')
     const fix = aj.filter(a => a.tip === 'fix').pop()
     if (fix) { net = fix.valoare; motive.push(`${fix.nume}: ${fix.valoare} lei`) }
     for (const a of aj.filter(a => a.tip !== 'fix')) {
@@ -204,8 +214,9 @@ export function calculeazaZile(o: { aptId: string; t: TarifApt; set: SetariTarif
     }
     net = Math.round(net)
     if (baza > 0 && min > 0 && net < min && !fix) { net = min; motive.push(`Nu coboară sub minim (${min} lei)`) }
+    if (man) { net = Math.round(man.valoare * 100) / 100; motive.length = 0; motive.push(`✏️ Preț pus de mână: ${net} lei`) }
     const b = blocat(zi)
-    out.push({ zi, net: baza > 0 || fix ? net : 0, minNopti, stare: ocupat(zi) ? 'ocupat' : b ? 'blocat' : 'liber', motive, motivBlocare: b?.motiv })
+    out.push({ zi, net: baza > 0 || fix || man ? net : 0, minNopti, stare: ocupat(zi) ? 'ocupat' : b ? 'blocat' : 'liber', motive, motivBlocare: b?.motiv })
   }
   return out
 }
@@ -296,3 +307,12 @@ export const COMENZI_RAPIDE = [
   'Scade prețul cu 15% în următoarele 3 zile',
   'Crește prețul cu 20% săptămâna viitoare',
 ]
+
+// ── grila de prețuri (Update 321, cerut direct: „să putem actualiza prețurile pe apartamente, pe zile, să edităm direct”):
+// o celulă = o ajustare `sursa: 'manual'`, tip fix, pe un apartament și o noapte; valoare = încasatul net. Fără valoare = ștearsă.
+export function setPretManual(set: SetariTarife, aptId: string, zi: string, net: number | null): SetariTarife {
+  const rest = set.ajustari.filter(a => !(a.sursa === 'manual' && a.apt === aptId && a.de_la === zi && a.pana_la === zi))
+  if (net == null || !(net > 0)) return { ...set, ajustari: rest }
+  return { ...set, ajustari: [...rest, { id: 'm' + aptId.slice(0, 6) + zi.replace(/-/g, ''), nume: 'Preț pus de mână', de_la: zi, pana_la: zi, apt: aptId, tip: 'fix', valoare: Math.round(net * 100) / 100, sursa: 'manual', creat_la: new Date().toISOString() }] }
+}
+export const pretManual = (set: SetariTarife, aptId: string, zi: string) => set.ajustari.find(a => a.sursa === 'manual' && a.apt === aptId && a.de_la === zi && a.pana_la === zi)?.valoare ?? null
