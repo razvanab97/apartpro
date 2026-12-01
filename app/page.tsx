@@ -145,6 +145,10 @@ function msgProprietar(r:any){
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
+// Încasări „probabile” (cerut direct: „să apară încasări ca probabile, tot ce e în luna decembrie, chiar dacă nu s-a încasat
+// efectiv”): totalul rezervării (valoarea brută), nu doar cât s-a încasat până acum; fără total -> suma încasată
+const valRez=(r:any)=>Number(r?.valoare_bruta)>0?Number(r.valoare_bruta):Number(r?.suma_incasata||0)
+
 export default function DashboardPage() {
   const [loading,setLoading]=useState(true)
   const [loadError,setLoadError]=useState(false)
@@ -654,7 +658,7 @@ export default function DashboardPage() {
     // Pro-rata helper: nopti in luna curenta / total nopti * suma bruta (identic cu 5starDesk)
     const primaZiLunaPlusUna = format(new Date(an,luna,1),'yyyy-MM-dd') // prima zi luna viitoare
     function proRataLuna(r: any): number {
-      const brut = Number(r.suma_incasata || 0)
+      const brut = valRez(r)
       const totalNopti = Number(r.nr_nopti || 0) || Math.max(1, Math.ceil((new Date(r.data_checkout).getTime()-new Date(r.data_checkin).getTime())/86400000))
       // nopti care se suprapun cu luna curenta
       const ciDate = r.data_checkin < primaZiLuna ? primaZiLuna : r.data_checkin
@@ -700,11 +704,11 @@ export default function DashboardPage() {
     void (async()=>{ try{
       const anAT=an-1, primaAT=`${anAT}-${pad(luna)}-01`, ultimaAT=ultimaZiLunaStr(anAT,luna), primaDupaAT=format(new Date(anAT,luna,1),'yyyy-MM-dd'), zileAT=new Date(anAT,luna,0).getDate()
       const [{data:rAT},{count:cAT}]=await Promise.all([
-        supabase.from('rezervari').select('apartament_id,data_checkin,data_checkout,nr_nopti,suma_incasata,moneda,canal,camera_semnalata').lte('data_checkin',ultimaAT).gt('data_checkout',primaAT).neq('status_rezervare','anulata').limit(5000),
+        supabase.from('rezervari').select('apartament_id,data_checkin,data_checkout,nr_nopti,suma_incasata,valoare_bruta,moneda,canal,camera_semnalata').lte('data_checkin',ultimaAT).gt('data_checkout',primaAT).neq('status_rezervare','anulata').limit(5000),
         supabase.from('rezervari').select('*',{count:'exact',head:true}).neq('status_rezervare','anulata').gte('data_checkin',primaAT).lte('data_checkin',ultimaAT),
       ])
       const noptiIn=(r:any)=>{ const ci=r.data_checkin<primaAT?primaAT:r.data_checkin, co=r.data_checkout>primaDupaAT?primaDupaAT:r.data_checkout; return Math.max(0,Math.ceil((new Date(co).getTime()-new Date(ci).getTime())/86400000)) }
-      const pr=(r:any)=>{ const brut=Number(r.suma_incasata||0), tot=Number(r.nr_nopti||0)||Math.max(1,Math.ceil((new Date(r.data_checkout).getTime()-new Date(r.data_checkin).getTime())/86400000)), n=noptiIn(r)
+      const pr=(r:any)=>{ const brut=valRez(r), tot=Number(r.nr_nopti||0)||Math.max(1,Math.ceil((new Date(r.data_checkout).getTime()-new Date(r.data_checkin).getTime())/86400000)), n=noptiIn(r)
         if(n<=0) return 0; if(n>=tot) return brut; return Math.round(brut/tot*n*100)/100 }
       const cam=(await laLei(rAT)).filter(activaPeCamera)
       const fil=cam.filter((r:any)=>!idsComision.has(r.apartament_id)), cm=cam.filter((r:any)=>idsComision.has(r.apartament_id))
@@ -764,7 +768,7 @@ export default function DashboardPage() {
       .neq('status_rezervare','anulata')
     const proRataLV=(r:any)=>{ const tot=Math.max(1,Math.round((new Date(r.data_checkout).getTime()-new Date(r.data_checkin).getTime())/86400000))
       const ci=r.data_checkin<primaLV?primaLV:r.data_checkin, co=r.data_checkout>primaDupaLV?primaDupaLV:r.data_checkout
-      const n=Math.max(0,Math.round((new Date(co).getTime()-new Date(ci).getTime())/86400000)); return Number(r.suma_incasata||0)*Math.min(1,n/tot) }
+      const n=Math.max(0,Math.round((new Date(co).getTime()-new Date(ci).getTime())/86400000)); return valRez(r)*Math.min(1,n/tot) }
     const rezLVCam=(await laLei(rezLV)).filter(activaPeCamera)
     const incLV = rezLVCam.reduce((s:number,r:any)=>{ const b=proRataLV(r); return s+(idsComision.has(r.apartament_id)?comisionRez(r,b):netPlatforma(b,r.canal)) },0)
       + comisionFixLunar(new Set(rezLVCam.filter((r:any)=>idsComision.has(r.apartament_id)).map((r:any)=>r.apartament_id)))
@@ -1070,7 +1074,7 @@ export default function DashboardPage() {
           {[
             {label:'APARTAMENTE',value:stats.apartamenteActive,accent:'#7FA8E0',icon:<Building2 size={12}/>,sub:'active',at:statsAT&&{v:statsAT.apartamente,txt:`${statsAT.apartamente} cu rezervări`,acum:stats.apartamenteActive}},
             {label:'REZERVĂRI LUNA',value:stats.rezervariActive,accent:'#A9C8E8',icon:<CalendarCheck size={12}/>,sub:lunaLabel.split(' ')[0],at:statsAT&&{v:statsAT.rezervari,txt:String(statsAT.rezervari),acum:stats.rezervariActive}},
-            {label:`ÎNCASĂRI ${lunaLabel.split(' ')[0].toUpperCase()}`,value:`${(stats.incasariNetFiltrat||0).toLocaleString('ro-RO')}`,accent:'#6CC28F',icon:<DollarSign size={12}/>,sub:'RON net',sub2:`brut ${(stats.incasariBrutFiltrat||0).toLocaleString('ro-RO')}`,sub2Color:'#6CC28F',at:statsAT&&{v:statsAT.incNet,txt:`${statsAT.incNet.toLocaleString('ro-RO')} net · brut ${statsAT.incBrut.toLocaleString('ro-RO')}`,acum:stats.incasariNetFiltrat}},
+            {label:`ÎNCASĂRI ${lunaLabel.split(' ')[0].toUpperCase()}`,value:`${(stats.incasariNetFiltrat||0).toLocaleString('ro-RO')}`,accent:'#6CC28F',icon:<DollarSign size={12}/>,sub:'RON net · probabile',sub2:`brut ${(stats.incasariBrutFiltrat||0).toLocaleString('ro-RO')}`,sub2Color:'#6CC28F',at:statsAT&&{v:statsAT.incNet,txt:`${statsAT.incNet.toLocaleString('ro-RO')} net · brut ${statsAT.incBrut.toLocaleString('ro-RO')}`,acum:stats.incasariNetFiltrat}},
             {label:'COMISIOANE',value:`${stats.comisioaneLuna.toLocaleString('ro-RO')}`,accent:'#7FA8E0',icon:<Percent size={12}/>,sub:'RON firmă',at:statsAT&&{v:statsAT.comisioane,txt:statsAT.comisioane.toLocaleString('ro-RO'),acum:stats.comisioaneLuna}},
             {label:'GRAD OCUPARE',value:`${gradOcupare}%`,accent:gradOcupare>60?'#6CC28F':'#D9A85C',icon:<Activity size={12}/>,sub:`${lunaLabel.split(' ')[0]} · ${stats.apartamenteActive} ap.`,at:statsAT&&{v:statsAT.grad,txt:`${statsAT.grad}%`,acum:gradOcupare,pp:true}},
             {label:'TASKURI URGENTE',value:stats.taskuriUrgente,accent:stats.taskuriUrgente>0?'#D97A7A':'#6CC28F',icon:<CheckSquare size={12}/>,sub:'nerezolvate',at:statsAT&&{v:null,txt:'fără istoric',acum:0}},
@@ -1631,8 +1635,8 @@ export default function DashboardPage() {
         {rezLunaDsp.length>0&&(()=>{
           const aptM=Object.fromEntries(apts.map((a:any)=>[a.id,a]))
           const isExcl=(id:string)=>{const a=aptM[id];return a?.nota==='CG40'||a?.nota==='VM07'}
-          const totVerde=Math.round(rezLunaDsp.filter(r=>!isExcl(r.apartament_id)).reduce((s:number,r:any)=>s+Number(r.suma_incasata||0),0))
-          const totExcl=Math.round(rezLunaDsp.filter(r=>isExcl(r.apartament_id)).reduce((s:number,r:any)=>s+Number(r.suma_incasata||0),0))
+          const totVerde=Math.round(rezLunaDsp.filter(r=>!isExcl(r.apartament_id)).reduce((s:number,r:any)=>s+valRez(r),0))
+          const totExcl=Math.round(rezLunaDsp.filter(r=>isExcl(r.apartament_id)).reduce((s:number,r:any)=>s+valRez(r),0))
           const thS:React.CSSProperties={padding:'6px 10px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'rgba(159,215,255,0.35)',textTransform:'uppercase',letterSpacing:'0.5px',borderBottom:'1px solid rgba(159,215,255,0.08)',whiteSpace:'nowrap'}
           const tdS:React.CSSProperties={padding:'7px 10px',fontSize:12,borderBottom:'1px solid rgba(159,215,255,0.04)',whiteSpace:'nowrap'}
           return(
@@ -1657,7 +1661,7 @@ export default function DashboardPage() {
                           <td style={{...tdS,color:'rgba(214,228,244,0.6)',fontFamily:'monospace'}}>{r.data_checkin?.slice(5)}</td>
                           <td style={{...tdS,color:'rgba(214,228,244,0.6)',fontFamily:'monospace'}}>{r.data_checkout?.slice(5)}</td>
                           <td style={{...tdS,color:'rgba(214,228,244,0.5)',fontFamily:'monospace',textAlign:'center' as const}}>{nopti}</td>
-                          <td style={{...tdS,fontWeight:700,fontFamily:'monospace',color:excl?'#E08E8E':'#7FCFA0'}}>{Number(r.suma_incasata||0).toLocaleString('ro-RO')}</td>
+                          <td style={{...tdS,fontWeight:700,fontFamily:'monospace',color:excl?'#E08E8E':'#7FCFA0'}}>{valRez(r).toLocaleString('ro-RO')}</td>
                           <td style={tdS}><CanalBadge canal={r.canal}/></td>
                           <td style={{...tdS,fontSize:10.5,fontWeight:600,color:excl?'#E08E8E':'#7FCFA0'}}>{excl?'EXCLUS':'VERDE'}</td>
                         </tr>
