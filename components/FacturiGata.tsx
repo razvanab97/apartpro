@@ -66,14 +66,17 @@ export default function FacturiGata({ rezervari, modalDeschis, onDeschide, onRel
 
   const azi = aziRo()
   const randuri = useMemo(() => candidati.map(r => ({ r, p: propune(r, salvate[r.id] || null, invatate, sume[r.id] || 0, ultima.data || null, azi) }))
-    .sort((a, b) => a.p.dataEmitere.localeCompare(b.p.dataEmitere) || a.r.data_checkout.localeCompare(b.r.data_checkout) || String(a.r.nume_client).localeCompare(String(b.r.nume_client))),
+    // afișate în ordinea check-out-ului (cerut direct); emiterea „toate” merge totuși în ordinea datelor de emitere (mai jos)
+    .sort((a, b) => a.r.data_checkout.localeCompare(b.r.data_checkout) || a.p.dataEmitere.localeCompare(b.p.dataEmitere) || String(a.r.nume_client).localeCompare(String(b.r.nume_client))),
   [candidati, salvate, invatate, sume, ultima.data, azi])
   const gata = randuri.filter(x => x.p.gataLa <= azi)
   const urmeaza = randuri.filter(x => x.p.gataLa > azi)
   const pregatite = gata.filter(x => !x.p.probleme.length)
   const deCompletat = gata.filter(x => x.p.probleme.length)
   const bifat = (id: string, p: Propunere) => bife[id] ?? !p.verifica.length
+  // emiterea în ordinea datelor de emitere (seria RH trebuie să fie cronologică), la aceeași dată după check-out
   const alese = pregatite.filter(x => bifat(x.r.id, x.p) && stari[x.r.id]?.etapa !== 'ok')
+    .sort((a, b) => a.p.dataEmitere.localeCompare(b.p.dataEmitere) || a.r.data_checkout.localeCompare(b.r.data_checkout))
   const total = alese.reduce((s, x) => s + x.p.suma, 0)
   const invatateCount = randuri.filter(x => x.p.sursa === 'telefon' || x.p.sursa === 'nume').length
 

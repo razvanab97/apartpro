@@ -32,6 +32,19 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
   // „Transformă în factură” pe proforma i: seria de facturi + data, cu confirmare
   const [conv, setConv] = useState<{ i: number; serie: string; data: string; trimit?: boolean } | null>(null)
   const [platSalvez, setPlatSalvez] = useState<number | null>(null)
+  // ultima factură a firmei (orice serie) - nu se poate factura cu o dată mai veche (cerut direct)
+  const [ultimaF, setUltimaF] = useState<{ cif: string; stare: 'incarc' | 'ok' | 'eroare'; data?: string; numar?: string } | null>(null)
+  function deschideConv(i: number, cif: string | undefined, serie: string) {
+    setMsg({}); setConv({ i, serie, data: azi() })
+    if (!cif) { setUltimaF(null); return }
+    setUltimaF({ cif, stare: 'incarc' })
+    fetch(`/api/proforma-oblio?ultima=${encodeURIComponent(cif)}`, { cache: 'no-store' }).then(r => r.json().then(o => ({ ok: r.ok, o }))).then(({ ok, o }) => {
+      if (!ok || o.error) { setUltimaF({ cif, stare: 'eroare' }); return }
+      const u = o.ultima
+      setUltimaF({ cif, stare: 'ok', data: u?.data, numar: u?.numar })
+      if (u?.data) setConv(c => c && c.data < u.data ? { ...c, data: u.data > azi() ? azi() : u.data } : c)
+    }).catch(() => setUltimaF({ cif, stare: 'eroare' }))
+  }
 
   useEffect(() => {
     if (!activ || firme) return
@@ -85,7 +98,11 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
     if (!conv) return
     setConv({ ...conv, trimit: true }); setMsg({})
     const { ok, o } = await peProforma(conv.i, { actiune: 'factura', serieFactura: conv.serie, dataEmitere: conv.data }).catch(e => ({ ok: false, o: { error: e instanceof Error ? e.message : '' } as any }))
-    if (!ok) { setMsg({ err: o.error || 'Emiterea facturii a eșuat' }); setConv({ ...conv, trimit: false }); return }
+    if (!ok) {
+      // refuz pentru dată: ContaFlow întoarce și ultima factură a firmei -> se actualizează pe loc
+      if (o.ultima?.data && ultimaF) setUltimaF({ ...ultimaF, stare: 'ok', data: o.ultima.data, numar: o.ultima.numar })
+      setMsg({ err: o.error || 'Emiterea facturii a eșuat' }); setConv({ ...conv, trimit: false }); return
+    }
     const fa = o.factura || o.lista?.[conv.i]?.factura
     setConv(null); onFacturata?.()
     setMsg({ ok: `✓ Factura ${fa?.serie || ''} ${fa?.numar || ''} emisă din proformă${o.avertisment ? ` — ${o.avertisment}` : ''}` })
@@ -117,26 +134,37 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
                   </button>
                   {poateFactura && <button type="button" data-proforma-transforma={i} className="rz-btn rz-btn-go" disabled={!fp || !seriiF.length || nesalvat}
                     title={!fp ? 'Se încarcă firmele din Oblio…' : !seriiF.length ? `${p.firma} nu are serie de facturi în Oblio` : 'Emite factura fiscală pe baza acestei proforme'}
-                    onClick={() => { setMsg({}); setConv({ i, serie: seriiF[0], data: azi() }) }}>Transformă în factură</button>}
+                    onClick={() => deschideConv(i, p.cif, seriiF[0])}>Transformă în factură</button>}
                 </div>
-                {conv?.i === i && fp && (
+                {conv?.i === i && fp && (() => {
+                  const u = ultimaF?.cif === p.cif ? ultimaF : null, prea = !!u?.data && conv.data < u.data, imposibil = !!u?.data && u.data > azi()
+                  return (
                   <div data-proforma-conv className="rz-confirm" style={{ flexBasis: '100%' }}>
+                    <div data-proforma-ultima style={{ fontSize: 12, marginBottom: 8, color: u?.stare === 'eroare' ? '#FCD34D' : 'rgba(186,214,255,0.7)' }}>
+                      {!u || u.stare === 'incarc' ? <><Loader2 size={11} className="rz-spin" /> Se verifică ultima factură a firmei {p.firma}…</>
+                        : u.stare === 'eroare' ? <>Ultima factură a firmei nu s-a putut citi acum — data e verificată oricum la emitere.</>
+                        : u.data ? <>Ultima factură {p.firma}: <b style={{ color: '#EAF4FF' }}>{u.numar}</b> din <b style={{ color: '#EAF4FF' }}>{zz(u.data)}</b> · nu se poate factura cu o dată mai veche</>
+                        : <>{p.firma} nu are încă nicio factură în Oblio.</>}
+                    </div>
                     <div className="rz-grid rz-2" style={{ marginBottom: 8 }}>
                       {seriiF.length > 1 && <div><span style={lbl}>Seria facturii</span><select data-proforma-conv-serie value={conv.serie} onChange={e => setConv({ ...conv, serie: e.target.value })}>{seriiF.map(s => <option key={s} value={s}>{s}</option>)}</select></div>}
-                      <div><span style={lbl}>Data facturii</span><input data-proforma-conv-data type="date" max={azi()} value={conv.data} onChange={e => setConv({ ...conv, data: e.target.value })} /></div>
+                      <div><span style={lbl}>Data facturii</span><input data-proforma-conv-data type="date" min={u?.data && !imposibil ? u.data : undefined} max={azi()} value={conv.data} onChange={e => setConv({ ...conv, data: e.target.value })} /></div>
                     </div>
                     <div style={{ fontSize: 13, lineHeight: 1.5 }}>
                       Emiți factura <b>{conv.serie}</b> pe <b>{p.firma}</b>, din {zz(conv.data)}, pe baza proformei <b>{p.serie} {p.numar}</b> ({lei(Number(p.suma) || 0)} lei).
                       <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)', marginTop: 4 }}>Factura e document fiscal: Oblio preia clientul și sumele din proformă, iar trimiterea în SPV (e-Factura) urmează setările firmei în Oblio. Rezervarea trece pe „Facturată”; o stornare se face din Oblio.</div>
                     </div>
+                    {prea && <div data-proforma-conv-prea className="rz-msg rz-msg-err" style={{ marginTop: 8 }}><AlertTriangle size={13} /> {imposibil
+                      ? `Ultima factură a firmei e din ${zz(u!.data!)}, după azi — nu se poate factura azi pe ${p.firma}.`
+                      : `Interzis: data e înaintea ultimei facturi a firmei (${zz(u!.data!)}) — alege această dată sau una ulterioară.`}</div>}
                     <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <button type="button" className="rz-btn" disabled={conv.trimit} onClick={() => setConv(null)}>Renunță</button>
-                      <button type="button" data-proforma-conv-da className="rz-btn rz-btn-go" disabled={conv.trimit || !conv.data || conv.data > azi()} onClick={() => void transforma()}>
+                      <button type="button" data-proforma-conv-da className="rz-btn rz-btn-go" disabled={conv.trimit || !conv.data || conv.data > azi() || prea || u?.stare === 'incarc'} onClick={() => void transforma()}>
                         {conv.trimit ? <><Loader2 size={14} className="rz-spin" /> Se emite…</> : 'Da, emite factura'}
                       </button>
                     </div>
                   </div>
-                )}
+                  ) })()}
               </div>
             )
           })}

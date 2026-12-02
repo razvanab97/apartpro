@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 // prin Oblio — să putem selecta firma”). Ca factura: trece prin ContaFlow (acolo e conexiunea Oblio; secretul nu ajunge
 // în browser). Firma emitentă se alege (orice firmă din contul Oblio, cu seria ei de proforme); proforma nu e fiscală,
 // nu ajunge în SPV și nu schimbă starea de facturare a rezervării. Proformele emise se țin în setari proforme_<id>.
-// GET  = firmele din Oblio cu seriile de proformă și cotele de TVA
+// GET  = firmele din Oblio cu seriile de proformă și cotele de TVA; ?ultima=<CIF> = ultima factură a firmei
 // POST = emite proforma pentru rezervare; cu actiune 'platita' / 'factura' + index = pe o proformă deja emisă
 
 const cheie = (id: string) => `proforme_${id}`
@@ -17,11 +17,13 @@ function contaflow() {
   return url && secret ? { url: `${url.replace(/\/$/, '')}/api/oblio/proforma-cazare`, secret } : null
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const c = contaflow()
   if (!c) return NextResponse.json({ error: 'Facturarea nu e configurată (CONTAFLOW_URL / CONTAFLOW_FACTURARE_SECRET)' }, { status: 500 })
+  // ?ultima=<CIF> = ultima factură a firmei (data minimă la „Transformă în factură”)
+  const ultima = String(req.nextUrl.searchParams.get('ultima') || '').replace(/\D/g, '')
   try {
-    const res = await fetch(c.url, { headers: { 'x-apartpro-secret': c.secret }, cache: 'no-store' })
+    const res = await fetch(ultima ? `${c.url}?ultima=${ultima}` : c.url, { headers: { 'x-apartpro-secret': c.secret }, cache: 'no-store' })
     const out = await res.json().catch(() => ({ error: `ContaFlow a răspuns ${res.status}` }))
     return NextResponse.json(out, { status: res.ok ? 200 : (res.status >= 400 ? res.status : 502) })
   } catch (e) {

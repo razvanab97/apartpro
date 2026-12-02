@@ -235,16 +235,19 @@ export default function RezervariPage() {
 
   const c = calcul()
 
-  const deFacturat = rezervari.filter(r => r.status_facturare === 'de_facturat')
+  // „De facturat” în ordinea check-out-ului (cerut direct: „la facturare să fie în ordine rezervările după data de check-out”):
+  // lunile după check-out, de la cea mai veche (ordinea în care se facturează - seria e cronologică), iar în lună după check-out
+  const ordCo = (a: any, b: any) => String(a.data_checkout || '').localeCompare(String(b.data_checkout || '')) || String(a.data_checkin || '').localeCompare(String(b.data_checkin || '')) || String(a.nume_client || '').localeCompare(String(b.nume_client || ''))
+  const deFacturat = rezervari.filter(r => r.status_facturare === 'de_facturat').sort(ordCo)
   const facturareGrupat = useMemo(() => {
     const map = new Map<string, any[]>()
     for (const r of deFacturat) {
-      const key = r.data_checkin?.slice(0,7) || '—'
+      const key = r.data_checkout?.slice(0,7) || '—'
       if (!map.has(key)) map.set(key, [])
       map.get(key)!.push(r)
     }
-    return Array.from(map.entries()).sort((a,b) => b[0].localeCompare(a[0]))
-  }, [rezervari])
+    return Array.from(map.entries()).sort((a,b) => a[0].localeCompare(b[0]))
+  }, [rezervari])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return (<><PageHeader title="Rezervări" /><PageLoading /></>)
   if (loadError) return (<><PageHeader title="Rezervări" /><ConnectionError onRetry={()=>load()}/></>)
