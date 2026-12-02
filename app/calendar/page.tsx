@@ -30,6 +30,12 @@ type Rez = {
   apartament?: any
 }
 type Apt = { id: string; nume: string; nota: string | null }
+// Rezervare de grup (cerut direct: „să putem face și rezervare de grup pe mai multe apartamente” + „pe firmă: setăm prețul
+// și apartamentele, apoi pe fiecare apartament un oaspete cu nr. de telefon, să-i trimitem datele de acces”): câte o
+// rezervare pe apartament, aceleași date, pe numele / telefonul oaspetelui (mesajele de acces și fișa ajung la el); firma și
+// celelalte apartamente în observații („👥 Grup GR-ABH-123 · Firmă: X SRL: GS08 + N32”)
+type GrupLinie = { aptId: string; pret: string; persoane: string; oaspete?: string; telefon?: string }
+const grupDin = (obs?: string | null) => { const m = /👥 Grup (GR-[\w-]+)(?: · Firmă: ([^:|]+))?(?::\s*([^|]+))?/.exec(obs || ''); return m ? { cod: m[1], firma: (m[2] || '').trim(), apts: (m[3] || '').trim() } : null }
 
 const CANAL_STYLE: Record<string,{bg:string}> = {
   airbnb:   { bg:'#E8484C' },
@@ -197,6 +203,8 @@ export default function CalendarPage() {
   const [saving, setSaving] = useState(false)
   const [saveOk, setSaveOk] = useState(false)
   const [lastNrRez, setLastNrRez] = useState<string|null>(null)
+  const [grup, setGrup] = useState<GrupLinie[]>([])
+  const [oaspete0, setOaspete0] = useState({ oaspete:'', telefon:'' })   // oaspetele primului apartament din grup
   const [lastSaved, setLastSaved] = useState<any>(null)
   const [saveError, setSaveError] = useState<string|null>(null)
   // Editarea deschide formularul complet (acelasi ca in Rezervari) - inainte era un editor separat,
@@ -290,47 +298,71 @@ export default function CalendarPage() {
     const ci = isoDate(year,month,from)
     const co = isoDate(year,month,to+1)
     setNewRez({ aptId, nume:'', telefon:'', pret:'', moneda:'RON', checkin:ci, checkout:co, cnp:'', notite:'', persoane:'' })
+    setGrup([]); setOaspete0({ oaspete:'', telefon:'' })
     setCiPreview(null)
     setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
     setPanel('new')
   }
 
+  // apartamentul e ocupat pe perioada aleasa (rezervare activa care se suprapune)
+  const ocupatIn=(aptId:string, ci:string, co:string)=>rezAll.some(x=>x.apartament?.id===aptId&&x.status_rezervare!=='anulata'&&x.data_checkin<co&&x.data_checkout>ci)
+  const campOaspete=(nume:string, tel:string, set:(p:{oaspete?:string;telefon?:string})=>void)=>(
+    <div style={{ display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:4,marginTop:4 }}>
+      <input data-grup-oaspete value={nume} onChange={e=>set({oaspete:e.target.value})} placeholder="Oaspete (nume)" style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 8px',outline:'none' }}/>
+      <input data-grup-telefon value={tel} onChange={e=>set({telefon:e.target.value})} placeholder="Telefon oaspete" inputMode="tel" style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 8px',outline:'none' }}/>
+    </div>
+  )
+  const grupProbleme=():string|null=>{
+    if(!grup.length) return null
+    const ids=[newRez.aptId,...grup.map(g=>g.aptId)]
+    if(ids.some(x=>!x)) return 'Alege apartamentul pentru fiecare rând din grup'
+    if(new Set(ids).size!==ids.length) return 'Același apartament apare de două ori în grup'
+    const oc=grup.filter(g=>ocupatIn(g.aptId,newRez.checkin,newRez.checkout)).map(g=>apts.find(a=>a.id===g.aptId)?.nota||'?')
+    return oc.length?`Ocupat în perioada aleasă: ${oc.join(', ')}`:null
+  }
   async function saveRez(){
     if(!newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout){return}
+    if(grupProbleme()){ setSaveError(grupProbleme()); return }
     setSaving(true)
     setSaveError(null)
     const nopti = nightsBetween(newRez.checkin, newRez.checkout)
 
-    // Numar rezervare automat
+    // Numar rezervare automat (la grup: unul pe apartament, consecutive)
     const { count: totalRez } = await supabase.from('rezervari').select('*',{count:'exact',head:true})
     const nrRez = `ABH-${100 + (totalRez || 0)}`
-
-    const { data: saved, error } = await supabase.from('rezervari').insert({
-      apartament_id: newRez.aptId,
-      nume_client: newRez.nume,
-      telefon_client: newRez.telefon || null,
+    const linii:GrupLinie[] = [{ aptId:newRez.aptId, pret:newRez.pret, persoane:newRez.persoane, ...oaspete0 }, ...grup]
+    const codGrup = linii.length>1 ? `GR-${nrRez}` : null
+    const notaGrup = codGrup ? `👥 Grup ${codGrup} · Firmă: ${newRez.nume.replace(/[:|]/g,' ').trim()}: ${linii.map(l=>apts.find(a=>a.id===l.aptId)?.nota||apts.find(a=>a.id===l.aptId)?.nume||'?').join(' + ')}` : ''
+    // toate rezervarile grupului intr-o singura inserare: ori se salveaza toate, ori niciuna
+    const { data: savedAll, error } = await supabase.from('rezervari').insert(linii.map((l,i)=>({
+      apartament_id: l.aptId,
+      // la grup: oaspetele apartamentului (lui ii pleaca datele de acces); fara oaspete -> firma / telefonul firmei
+      nume_client: (codGrup && l.oaspete?.trim()) || newRez.nume,
+      telefon_client: (codGrup && l.telefon?.trim()) || newRez.telefon || null,
       data_checkin: newRez.checkin,
       data_checkout: newRez.checkout,
-      suma_incasata: parseFloat(newRez.pret) || 0,
+      suma_incasata: parseFloat(l.pret) || 0,
+      ...(parseFloat(l.pret) > 0 ? { valoare_bruta: parseFloat(l.pret) } : {}),
       ...(newRez.moneda && newRez.moneda !== 'RON' ? { moneda: newRez.moneda } : {}),
-      nr_persoane: parseInt(newRez.persoane) || null,
+      nr_persoane: parseInt(l.persoane) || null,
       canal: 'intern',
       status_rezervare: 'confirmata',
-      status_plata: newRez.pret ? 'achitat' : 'neachitat',
+      status_plata: l.pret ? 'achitat' : 'neachitat',
       status_decont: 'nedecontat',
-      observatii: [`${nrRez}${newRez.cnp?' | CNP: '+newRez.cnp:''}`, newRez.notite.trim()].filter(Boolean).join(' | '),
-    }).setHeader('x-sursa', 'calendar').select().single()
+      observatii: [`${i ? `ABH-${100 + (totalRez || 0) + i}` : nrRez}${newRez.cnp?' | CNP: '+newRez.cnp:''}`, notaGrup, newRez.notite.trim()].filter(Boolean).join(' | '),
+    }))).setHeader('x-sursa', 'calendar').select()
+    const saved = savedAll?.[0]
 
     setSaving(false)
     if(error){
       setSaveError(error.message)
     } else if(saved){
       setSaveOk(true)
-      setLastNrRez(nrRez)
+      setLastNrRez(codGrup ? `${codGrup} (${linii.length} apartamente)` : nrRez)
       if(holdConvertit){ const hid=holdConvertit; setHoldConvertit(null); await scrieMentenante(l=>l.map(x=>x.id===hid?{...x,rezolvata_la:new Date().toISOString()}:x)) }
       setLastSaved(saved)
       await load()
-      setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null) }, 4000)
+      setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null); setGrup([]); setOaspete0({ oaspete:'', telefon:'' }) }, 4000)
     }
   }
 
@@ -775,6 +807,7 @@ export default function CalendarPage() {
                           }
                           setIsDragging(false)
                         }}
+                        data-celula={`${apt.id}|${ds}`}
                         style={{ width:COL_W, flexShrink:0, height:ROW_H, position:'relative', background:cellBg, borderRight:`1px solid rgba(159,215,255,${isWk?'0.08':'0.04'})`, borderLeft: d===days+1 ? '2px solid rgba(167,139,250,0.45)' : isT ? '2px solid rgba(74,222,128,0.55)' : undefined, cursor:r?'default':'crosshair', transition:'background .05s' }}>
 
                         {/* modul Prețuri: prețul de pe Booking pe zilele libere, de azi încolo */}
@@ -811,7 +844,7 @@ export default function CalendarPage() {
                                       <span style={{ fontSize:10, color:style.sub, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', lineHeight:1.2, marginTop:1 }}>{style.icon?`${style.icon} `:''}{r.nr_nopti||'?'}n · {r.canal}</span>
                                     </>
                                   })()
-                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{r.nume_client}</span>
+                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{grupDin(r.observatii)&&<span title={`Grup ${grupDin(r.observatii)!.firma}: ${grupDin(r.observatii)!.apts}`} style={{ marginRight:4 }}>👥</span>}{r.nume_client}</span>
                               }
                             </div>
                           )
@@ -1100,6 +1133,42 @@ export default function CalendarPage() {
                   </select>
                 </div>
 
+                {/* Rezervare de grup: inca un apartament, cu suma si persoanele lui */}
+                <div data-grup style={{ marginBottom:10 }}>
+                  {grup.length>0 && <>
+                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>👥 Grup · oaspete pe fiecare apartament (primește datele de acces)</div>
+                    <div data-grup-linie="0" style={{ marginBottom:8 }}>
+                      <div style={{ fontSize:12,fontWeight:700,color:'#C4B5FD',marginBottom:3 }}>{apts.find(a=>a.id===newRez.aptId)?.nota||apts.find(a=>a.id===newRez.aptId)?.nume||'Primul apartament'} <span style={{ fontWeight:500,color:'rgba(159,215,255,0.45)' }}>· prețul și persoanele mai jos</span></div>
+                      {campOaspete(oaspete0.oaspete, oaspete0.telefon, p=>setOaspete0(o=>({...o,...p})))}
+                    </div>
+                  </>}
+                  {grup.map((g,i)=>{
+                    const oc=g.aptId&&newRez.checkin&&newRez.checkout&&ocupatIn(g.aptId,newRez.checkin,newRez.checkout)
+                    const set=(p:Partial<GrupLinie>)=>setGrup(l=>l.map((x,j)=>j===i?{...x,...p}:x))
+                    return (
+                      <div key={i} data-grup-linie={i} style={{ marginBottom:6 }}>
+                        <div style={{ display:'grid',gridTemplateColumns:'minmax(0,1fr) 74px 50px 26px',gap:4 }}>
+                          <select value={g.aptId} onChange={e=>set({aptId:e.target.value})} style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:`1px solid ${oc?'rgba(248,113,113,0.6)':'rgba(100,160,255,0.2)'}`,borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 6px',outline:'none' }}>
+                            <option value="">— Apartament —</option>
+                            {apts.filter(a=>a.id!==newRez.aptId).map(a=><option key={a.id} value={a.id}>{a.nota?`${a.nota} · `:''}{a.nume}</option>)}
+                          </select>
+                          <input type="number" min={0} value={g.pret} onChange={e=>set({pret:e.target.value})} placeholder={`Preț ${newRez.moneda}`} title="Prețul pentru acest apartament"
+                            style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 6px',outline:'none' }}/>
+                          <input type="number" min={1} value={g.persoane} onChange={e=>set({persoane:e.target.value})} placeholder="pers." title="Persoane în acest apartament"
+                            style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 6px',outline:'none' }}/>
+                          <button type="button" aria-label="Scoate din grup" onClick={()=>setGrup(l=>l.filter((_,j)=>j!==i))} style={{ background:'transparent',border:'1px solid rgba(159,215,255,0.15)',borderRadius:8,color:'rgba(214,228,244,0.6)',cursor:'pointer',fontSize:13 }}>✕</button>
+                        </div>
+                        {campOaspete(g.oaspete||'', g.telefon||'', p=>set(p))}
+                        {oc && <div style={{ fontSize:11,color:'#F87171',marginTop:3 }}>⚠ Ocupat în perioada aleasă</div>}
+                      </div>
+                    )
+                  })}
+                  <button type="button" data-grup-adauga onClick={()=>setGrup(l=>[...l,{aptId:'',pret:'',persoane:''}])}
+                    style={{ width:'100%',padding:'7px',borderRadius:8,border:'1px dashed rgba(167,139,250,0.35)',background:'rgba(124,58,237,0.05)',color:'#C4B5FD',fontSize:12,fontWeight:600,cursor:'pointer' }}>
+                    👥 ＋ {grup.length?'Încă un apartament':'Rezervare de grup — adaugă alt apartament'}
+                  </button>
+                </div>
+
                 {/* Perioada */}
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:10 }}>
                   <div>
@@ -1171,7 +1240,7 @@ export default function CalendarPage() {
 
                 {/* Nume */}
                 <div style={{ marginBottom:10 }}>
-                  <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>Nume client *</div>
+                  <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?'Firmă / client grup *':'Nume client *'}</div>
                   <input value={newRez.nume} onChange={e=>setNewRez({...newRez,nume:e.target.value})} placeholder="ex. Ion Popescu"
                     style={{ width:'100%',background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none' }}/>
                 </div>
@@ -1187,7 +1256,7 @@ export default function CalendarPage() {
 
                 {/* Telefon */}
                 <div style={{ marginBottom:10 }}>
-                  <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>Telefon</div>
+                  <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?'Telefon firmă / persoană de contact':'Telefon'}</div>
                   <input value={newRez.telefon} onChange={e=>setNewRez({...newRez,telefon:e.target.value})} placeholder="+40 7xx xxx xxx"
                     style={{ width:'100%',background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none' }}/>
                 </div>
@@ -1195,7 +1264,7 @@ export default function CalendarPage() {
                 {/* Pret + Persoane */}
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:10 }}>
                   <div>
-                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>Preț total</div>
+                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?`Preț ${apts.find(a=>a.id===newRez.aptId)?.nota||'primul apartament'}`:'Preț total'}</div>
                     <div style={{ display:'flex',gap:4 }}>
                     <input data-rez-noua-pret type="number" value={newRez.pret} onChange={e=>setNewRez({...newRez,pret:e.target.value})} placeholder="0" min={0}
                       style={{ flex:1,minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none',boxSizing:'border-box' }}/>
@@ -1206,11 +1275,14 @@ export default function CalendarPage() {
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>Persoane</div>
+                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?`Persoane ${apts.find(a=>a.id===newRez.aptId)?.nota||''}`:'Persoane'}</div>
                     <input type="number" value={newRez.persoane} onChange={e=>setNewRez({...newRez,persoane:e.target.value})} placeholder="2" min={1}
                       style={{ width:'100%',background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none',boxSizing:'border-box' }}/>
                   </div>
                 </div>
+
+                {grup.length>0 && (()=>{ const t=[newRez.pret,...grup.map(g=>g.pret)].reduce((x,v)=>x+(parseFloat(v)||0),0), p=[newRez.persoane,...grup.map(g=>g.persoane)].reduce((x,v)=>x+(parseInt(v)||0),0)
+                  return <div data-grup-total style={{ marginBottom:10,padding:'7px 10px',background:'rgba(124,58,237,0.1)',border:'1px solid rgba(124,58,237,0.25)',borderRadius:7,fontSize:12,color:'#C4B5FD' }}>👥 Grup: <b>{grup.length+1} apartamente</b> · total <b>{t.toLocaleString('ro-RO')} {newRez.moneda}</b>{p?` · ${p} persoane`:''}</div> })()}
 
                 {/* Notite */}
                 <div style={{ marginBottom:20 }}>
@@ -1221,9 +1293,9 @@ export default function CalendarPage() {
 
                 <button data-oferta-din-rez onClick={()=>setOferta({ aptId:newRez.aptId, checkin:newRez.checkin, checkout:newRez.checkout, total:newRez.pret, moneda:newRez.moneda, persoane:newRez.persoane, nume:newRez.nume, telefon:newRez.telefon })}
                   style={{ width:'100%',padding:'9px',marginBottom:8,borderRadius:10,border:'1px solid rgba(56,189,248,0.4)',background:'rgba(56,189,248,0.08)',color:'#7DD3FC',fontSize:13,fontWeight:700,cursor:'pointer' }}>🔗 Trimite ofertă prin link — clientul completează datele</button>
-                <button onClick={saveRez} disabled={saving || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout}
+                <button onClick={saveRez} disabled={saving || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout || !!grupProbleme()}
                   style={{ width:'100%',padding:'11px',borderRadius:10,border:'none',background:saveOk?'rgba(74,222,128,0.8)':'rgba(124,58,237,0.8)',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8,transition:'all .2s',opacity:(!newRez.aptId||!newRez.nume||!newRez.checkin||!newRez.checkout)&&!saving?0.5:1 }}>
-                  {saving ? <Loader size={16} style={{ animation:'spin 1s linear infinite' }}/> : saveOk ? <><Check size={16}/>Salvat!</> : <><Plus size={16}/>Salvează rezervarea</>}
+                  {saving ? <Loader size={16} style={{ animation:'spin 1s linear infinite' }}/> : saveOk ? <><Check size={16}/>Salvat!</> : <><Plus size={16}/>{grup.length?`Salvează grupul (${grup.length+1} apartamente)`:'Salvează rezervarea'}</>}
                 </button>
 
                 {/* Confirmare dupa salvare */}
@@ -1381,6 +1453,10 @@ Echipa AB Homes Iași`)}
             <div style={{ width:10,height:10,borderRadius:3,background:cs(tooltip.rez.canal).bg,flexShrink:0 }}/>
             <span style={{ fontSize:12,color:'rgba(214,228,244,0.6)',textTransform:'capitalize' }}>{tooltip.rez.canal}</span>
           </div>
+          {grupDin(tooltip.rez.observatii) && (()=>{ const g=grupDin(tooltip.rez.observatii)!; return (
+            <div data-grup-info style={{ marginBottom:10,padding:'7px 10px',borderRadius:8,background:'rgba(124,58,237,0.1)',border:'1px solid rgba(124,58,237,0.25)',fontSize:12,color:'#C4B5FD',lineHeight:1.45 }}>
+              👥 <b>Rezervare de grup</b>{g.firma?<> · {g.firma}</>:null}<div style={{ color:'rgba(214,228,244,0.6)' }}>{g.apts}</div>
+            </div>) })()}
 
           {/* culoarea din calendar, schimbata direct de aici (la Airbnb / Booking: jumatate din bara) */}
           {(
