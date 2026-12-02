@@ -125,7 +125,7 @@ export default function NealocatePanel({ apts, onAlocat }: { apts: Apt[]; onAloc
                     )}
                   </div>
                   <span style={{ fontSize:11, fontWeight:600, color: n.alocataManual ? '#4ADE80' : 'rgba(252,211,77,0.85)' }}>
-                    {n.alocataManual ? `✓ la noi pe ${aptAlocat?.nota || aptAlocat?.nume || '?'}` : n.rid ? 'la noi, nealocată' : 'neimportată'}
+                    {n.alocataManual ? `✓ la noi pe ${aptAlocat?.nota || aptAlocat?.nume || '?'}${n.dinPms ? ' (din PMS)' : ''}` : n.rid ? 'la noi, nealocată' : 'neimportată'}
                   </span>
                   <select value={alegere[n.id5sd] || ''} onChange={e => setAlegere(x => ({ ...x, [n.id5sd]: e.target.value }))} style={sel}>
                     <option value="">{libere.length ? `— alege (${libere.length} libere) —` : '— niciun apartament liber —'}</option>

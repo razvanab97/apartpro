@@ -412,8 +412,10 @@ export async function processOneBooking(b: any, aptByNota: Record<string,string>
       }
       if (mutata || manual) {
         // deja tratat mai sus
-      } else if (!aptId && foundById && statusNou !== 'anulata' && existing[0].camera_semnalata === 'ALOCAT_MANUAL') {
-        // nealocata in 5starDesk, dar alocata de tine in aplicatie (Calendar → Nealocate) -> ramane unde ai pus-o
+      } else if (!aptId && foundById && statusNou !== 'anulata' && (existing[0].camera_semnalata === 'ALOCAT_MANUAL' || String(existing[0].observatii || '').includes('PMS 5SD'))) {
+        // nealocata in 5starDesk, dar alocata de tine in aplicatie (Calendar → Nealocate) -> ramane unde ai pus-o.
+        // La fel cea venita prin PMS Connect: 5starDesk o trimite pe tipul de camera = apartamentul, fara numar de camera,
+        // deci „fara camera” in 5starDesk e starea ei normala - nu o mai scoatem din calendar (cazul Costel, L99)
       } else if (!aptId && foundById && statusNou !== 'anulata') {
         // 5starDesk i-a scos camera (ex: camera data altei rezervari lungi) -> ramane unde e, dar semnalata
         if (existing[0].camera_semnalata !== 'NEALOCAT') {
@@ -639,7 +641,7 @@ export async function fetchOneBookingById(id: string): Promise<SyncResult> {
 export type Nealocata = {
   id5sd: string; nume: string; checkin: string; checkout: string; pret: number; canal: string; sursa: string
   telefon: string|null; nrPersoane: number|null; statusNou: string; status5sd: string
-  rid: string|null; aptId: string|null; alocataManual: boolean
+  rid: string|null; aptId: string|null; alocataManual: boolean; dinPms?: boolean
 }
 
 export async function incarcaNealocate(): Promise<Nealocata[]> {
@@ -669,7 +671,10 @@ export async function incarcaNealocate(): Promise<Nealocata[]> {
       pret: (parseFloat(b.pret_camera||'0')||0) + (parseFloat(b.pret_extra||'0')||0), canal: parseCanal(b.sursa||''), sursa: String(b.sursa||''),
       telefon: b.telefon ? corecteazaTelefon(String(b.telefon)) : null, nrPersoane: (Number(b.adulti)||0) + (Number(b.copii)||0) || null,
       statusNou: st.includes('cazat') ? 'finalizata' : 'confirmata', status5sd: String(b.status_rezervare||''),
-      rid: r?.id || null, aptId: r && r.camera_semnalata === 'ALOCAT_MANUAL' ? r.apartament_id : null, alocataManual: r?.camera_semnalata === 'ALOCAT_MANUAL',
+      // „alocata la noi” = e in calendar pe un apartament (alocata manual, venita prin PMS Connect pe apartament, mutata de
+      // tine) - nu doar cele alocate din panoul asta; NEALOCAT = scoasa din calendar pana o aloci
+      rid: r?.id || null, aptId: r && r.apartament_id && r.camera_semnalata !== 'NEALOCAT' ? r.apartament_id : null, alocataManual: !!(r && r.apartament_id && r.camera_semnalata !== 'NEALOCAT'),
+      dinPms: !!r && String(r.observatii || '').includes('PMS 5SD'),
     }
   }).sort((a, b) => a.checkin.localeCompare(b.checkin))
 }
