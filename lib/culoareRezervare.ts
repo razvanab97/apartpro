@@ -1,6 +1,8 @@
 // Culoarea pusa de mana pe rezervarile private (cerut direct: „la cele private: roșu - rezervarea e mutată de la o
 // locație la alta și să fim atenți; galben - clientul are de plătit, ori avans, ori toată suma”).
-// Coloana rezervari.culoare (null = culoarea canalului). Pe Airbnb / Booking nu se aplica (culoarea ramane a platformei).
+// Coloana rezervari.culoare (null = culoarea canalului). Si pe Airbnb / Booking (cerut direct: „să putem schimba culoarea și
+// pentru rezervările Booking și Airbnb, în aceeași logică, doar să acopere jumătate din card, să știm că e de la Booking sau
+// Airbnb în continuare”): acolo culoarea acoperă jumătatea din dreapta a barei, stânga rămâne culoarea platformei.
 export type CuloareRez = 'rosu' | 'galben'
 
 export const CULORI_REZ: Record<CuloareRez, { bg: string; text: string; sub: string; icon: string; scurt: string; sens: string }> = {
@@ -14,6 +16,6 @@ export function ePrivata(canal?: string | null) { return !['airbnb', 'booking'].
 
 // culoarea efectiva a rezervarii (null = cea a canalului)
 export function culoareRez(r: { canal?: string | null; culoare?: string | null } | null | undefined): CuloareRez | null {
-  if (!r || !ePrivata(r.canal)) return null
+  if (!r) return null
   return r.culoare === 'rosu' || r.culoare === 'galben' ? r.culoare : null
 }

@@ -41,10 +41,14 @@ const CANAL_STYLE: Record<string,{bg:string}> = {
   intern:   { bg:'#7C3AED' },
 }
 const cs = (canal:string) => CANAL_STYLE[canal?.toLowerCase()] || CANAL_STYLE.direct
-// culoarea barei: cea pusa de mana pe rezervarile private (rosu = mutata, galben = are de platit), altfel a canalului
-function csR(r?: Rez | null): { bg:string; text:string; sub:string; icon:string } {
-  const c = culoareRez(r)
-  return c ? CULORI_REZ[c] : { bg: cs(r?.canal||'direct').bg, text:'#fff', sub:'rgba(255,255,255,0.6)', icon:'' }
+// culoarea barei: cea pusa de mana (rosu = mutata, galben = are de platit), altfel a canalului. La Airbnb / Booking culoarea
+// acopera doar jumatatea din dreapta (cerut direct: „să știm că e de la Booking sau Airbnb în continuare”); bg = culoarea
+// plina (legende, chenare), fill = fundalul barei
+function csR(r?: Rez | null): { bg:string; fill:string; text:string; sub:string; icon:string; umbra?:string } {
+  const c = culoareRez(r), canalBg = cs(r?.canal||'direct').bg
+  if (!c) return { bg: canalBg, fill: canalBg, text:'#fff', sub:'rgba(255,255,255,0.6)', icon:'' }
+  if (ePrivata(r?.canal)) return { ...CULORI_REZ[c], fill: CULORI_REZ[c].bg }
+  return { bg: canalBg, fill: `linear-gradient(90deg, ${canalBg} 0 50%, ${CULORI_REZ[c].bg} 50% 100%)`, text:'#fff', sub:'rgba(255,255,255,0.85)', icon: CULORI_REZ[c].icon, umbra:'0 1px 2px rgba(0,0,0,0.75)' }
 }
 
 const MONTHS = ['Ianuarie','Februarie','Martie','Aprilie','Mai','Iunie','Iulie','August','Septembrie','Octombrie','Noiembrie','Decembrie']
@@ -330,7 +334,13 @@ export default function CalendarPage() {
     }
   }
 
-  // culoarea rezervarii private (rosu = mutata, galben = are de platit), schimbata din fereastra mica
+  // ESC inchide fereastra mica a rezervarii (cerut direct: „când apăsăm ESC să dispară rezervarea de pe calendar”) - si
+  // fereastra de mentenanta / previzualizarea; fereastra mare de editare are propriul ESC
+  useEffect(()=>{
+    const k=(e:KeyboardEvent)=>{ if(e.key!=='Escape') return; setTooltip(null); setMentSel(null); setPreviz(null); setHover(null); setPanouPret(null) }
+    window.addEventListener('keydown',k); return ()=>window.removeEventListener('keydown',k)
+  },[])
+  // culoarea rezervarii (rosu = mutata, galben = are de platit), schimbata din fereastra mica
   async function schimbaCuloare(r:Rez, culoare:CuloareRez|null){
     if((r.culoare||null)===culoare) return
     setCuloareSalvez(true); setCuloareEroare(null)
@@ -786,7 +796,7 @@ export default function CalendarPage() {
                                 setCalcSel(prev=>{const n=new Map(prev);n.has(r.id)?n.delete(r.id):n.set(r.id,r);return n})
                                 if(viewMode==='rez') setTooltip(t=>t?.rez.id===r.id?null:{rez:r,x:e.clientX,y:e.clientY})
                               }}
-                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:4, width:span*COL_W-8, background:style.bg, borderRadius:8, display:'flex', flexDirection:'column', alignItems:'flex-start', justifyContent:'center', paddingLeft:12, overflow:'hidden', cursor:'pointer', zIndex:4, touchAction:'manipulation', outline:calcSel.has(r.id)||previz?.rez.id===r.id?'3px solid #fff':'none', opacity:calcSel.size>0&&!calcSel.has(r.id)?0.55:1, transition:'opacity .15s,outline .1s' }}
+                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:4, width:span*COL_W-8, background:style.fill, textShadow:style.umbra, borderRadius:8, display:'flex', flexDirection:'column', alignItems:'flex-start', justifyContent:'center', paddingLeft:12, overflow:'hidden', cursor:'pointer', zIndex:4, touchAction:'manipulation', outline:calcSel.has(r.id)||previz?.rez.id===r.id?'3px solid #fff':'none', opacity:calcSel.size>0&&!calcSel.has(r.id)?0.55:1, transition:'opacity .15s,outline .1s' }}
                               onMouseEnter={e=>{ if(mobil) return; e.currentTarget.style.filter='brightness(1.15)'; if(!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
                               onMouseMove={e=>{ if(!mobil&&!isDragging) setHover({rez:r,x:e.clientX,y:e.clientY}) }}
                               onMouseLeave={e=>{ e.currentTarget.style.filter=''; setHover(h=>h?.rez.id===r.id?null:h) }}>
@@ -863,7 +873,7 @@ export default function CalendarPage() {
                           return (
                             <div data-rez="1"
                               onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(tail,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===tail.id?null:{rez:tail,x:e.clientX,y:e.clientY}) }}
-                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:0, width:COL_W/2-2, background:tailStyle.bg, borderRadius:'0 6px 6px 0', display:'flex', alignItems:'center', justifyContent:'flex-end', paddingRight:4, overflow:'hidden', cursor:'pointer', zIndex:4, opacity:0.7 }}
+                              style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:0, width:COL_W/2-2, background:tailStyle.fill, borderRadius:'0 6px 6px 0', display:'flex', alignItems:'center', justifyContent:'flex-end', paddingRight:4, overflow:'hidden', cursor:'pointer', zIndex:4, opacity:0.7 }}
                               onMouseEnter={e=>{ if(mobil) return; e.currentTarget.style.filter='brightness(1.2)'; setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
                               onMouseMove={e=>{ if(!mobil) setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
                               onMouseLeave={e=>{ e.currentTarget.style.filter=''; setHover(h=>h?.rez.id===tail.id?null:h) }}>
@@ -1372,8 +1382,8 @@ Echipa AB Homes Iași`)}
             <span style={{ fontSize:12,color:'rgba(214,228,244,0.6)',textTransform:'capitalize' }}>{tooltip.rez.canal}</span>
           </div>
 
-          {/* culoarea din calendar, schimbata direct de aici (doar rezervari private) */}
-          {ePrivata(tooltip.rez.canal) && (
+          {/* culoarea din calendar, schimbata direct de aici (la Airbnb / Booking: jumatate din bara) */}
+          {(
             <div data-culoare-rapida style={{ marginBottom:10 }}>
               <div style={{ display:'flex',gap:6 }}>
                 {([['',"Normală"],['rosu','Mutată'],['galben','De plată']] as const).map(([k,l])=>{

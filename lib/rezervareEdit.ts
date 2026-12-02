@@ -87,8 +87,8 @@ export function payloadRezervare(editing: any, apartamente: Apartament[]) {
     const ac = Math.round((Number(editing.avans_cerut) || 0) * 100) / 100
     Object.assign(payload, { avans_cerut: ac > 0 ? ac : null, avans_termen: ac > 0 ? (editing.avans_termen || null) : null })
   }
-  // culoarea din calendar (coloana culoare): trimisa doar daca e pusa, ca fara migrare sa nu blocheze; pe platforme nu se aplica
-  if ('culoare' in editing) payload.culoare = ['airbnb', 'booking'].includes(String(payload.canal || '').toLowerCase()) ? null : (editing.culoare === 'rosu' || editing.culoare === 'galben' ? editing.culoare : null)
+  // culoarea din calendar (coloana culoare): trimisa doar daca e pusa, ca fara migrare sa nu blocheze; si pe Airbnb / Booking (jumatate de bara)
+  if ('culoare' in editing) payload.culoare = (editing.culoare === 'rosu' || editing.culoare === 'galben' ? editing.culoare : null)
   // rezervare Airbnb noua -> „De facturat”
   if (!editing.id && payload.canal === 'airbnb' && (!payload.status_facturare || payload.status_facturare === 'nefacturat')) payload.status_facturare = 'de_facturat'
   // orele de stat la locație (coloane noi): trimise doar dacă sunt puse sau există deja în rând, ca fără migrare să nu blocheze
