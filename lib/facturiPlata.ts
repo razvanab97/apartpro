@@ -35,7 +35,7 @@ export const nrDinNota = (nota?: string | null) => { const m = /Factur[aă]\s+([
 // categoria de furnizor din /api/facturi-extract -> coloana din Cheltuieli (aceeasi regula ca saveToSupabase din /facturi)
 const COL_DIN_FURNIZOR: Record<string, string> = {
   'e.on gaz': 'eon_gaz', eon_gaz: 'eon_gaz', 'e.on curent': 'eon_curent', 'e.on duo': 'eon_duo', eon_curent: 'eon_curent', eon_duo: 'eon_duo',
-  urbica: 'asociatie', asociatie: 'asociatie', termoservice: 'asociatie', royal: 'asociatie', salubris: 'salubris', internet: 'internet',
+  chirie: 'chirie', urbica: 'asociatie', asociatie: 'asociatie', termoservice: 'asociatie', royal: 'asociatie', salubris: 'salubris', internet: 'internet',
 }
 export function colDinFactura(categorieLabel?: string | null, categorie?: string | null): string {
   const a = String(categorieLabel || '').toLowerCase().trim(), b = String(categorie || '').toLowerCase().trim()
@@ -163,7 +163,9 @@ export async function cautaDubluri(f: { nr?: string | null; valoare?: number | n
   const gasite = new Map<string, Dublura>()
   const sel = SELECT_PLATA + ',data_plata'
   if (/\d{4,}/.test(nr)) {
-    const { data } = await supabase.from('cheltuieli').select(sel).ilike('nota', `%${nr}%`).limit(20)
+    // se cauta dupa cifre: numarul e salvat cu spatii („Factură BCVMD 12294”), iar `nr` e fara spatii - altfel nu se gasea
+    const cifre = (nr.match(/\d{4,}/g) || []).sort((a, b) => b.length - a.length)[0]
+    const { data } = await supabase.from('cheltuieli').select(sel).ilike('nota', `%${cifre}%`).limit(20)
     for (const r of (data || []) as any[]) if (nrDinNota(r.nota) === nr && ((apt && r.apartament_id === apt) || (v > 0 && Math.abs(Number(r.valoare) - v) < 0.01)))
       gasite.set(r.id, { ...r, motiv: 'același număr de factură' })
   }

@@ -120,6 +120,18 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
       if (error) throw new Error(error.message)
       return { text: `factură salvată și legată de plata existentă din Cheltuieli (${e0.descriere || ''} ${lei(Number(e0.valoare))} lei): ${et}`, undo: { tip: 'factura_legata', id: e0.id, prev } }
     }
+    // chiria deja platita in luna asta, fara factura (cazul VMD la Urban Oasis): factura doar se ataseaza platii - nu apare a doua
+    // chirie de plata (cerut direct: „factura de la VMD se pune în locul chiriei”)
+    if (col === 'chirie') {
+      const { data: pl } = await supabase.from('cheltuieli').select('id,valoare,data,status,data_plata,descriere,nota,fisier_url').eq('apartament_id', p.apartament_id).eq('categorie', 'chirie')
+        .is('fisier_url', null).in('status', ['validat', 'platit']).gte('data', `${luna}-01`).lte('data', `${luna}-${ultima}`).order('data').limit(1)
+      if (pl?.length) {
+        const e0 = pl[0], prev = { descriere: e0.descriere, nota: e0.nota, fisier_url: e0.fisier_url }
+        const { error } = await supabase.from('cheltuieli').update({ descriere, nota: p.nota, fisier_url: p.fisier_url || null }).eq('id', e0.id)
+        if (error) throw new Error(error.message)
+        return { text: `factura de chirie atașată chiriei deja plătite (${lei(Number(e0.valoare))} lei${e0.data_plata ? ', plătită pe ' + ziScurt(String(e0.data_plata)) : ''}) → ${apt?.nota || apt?.nume || ''}`, undo: { tip: 'factura_legata', id: e0.id, prev } }
+      }
+    }
     const { data, error } = await supabase.from('cheltuieli').insert({ ...rand, apartament_id: p.apartament_id, categorie: col, suportat_de: 'administrator', tva: 0 }).select('id').single()
     if (error) throw new Error(error.message)
     return { text: `factură salvată în Cheltuieli: ${et}`, undo: { tip: 'factura_noua', id: data.id } }

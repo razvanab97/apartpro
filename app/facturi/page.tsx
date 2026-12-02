@@ -328,7 +328,7 @@ export default function FacturiPage() {
       const categorieToColKey: Record<string,string> = {
         'E.ON Gaz':'eon_gaz','E.ON Curent':'eon_curent','E.ON Energie':'eon_curent','E.ON DUO':'eon_curent',
         'Urbica':'asociatie','TermoService':'asociatie','Royal':'asociatie',
-        'Salubris':'salubris','Internet':'internet','Asociatie':'asociatie',
+        'Salubris':'salubris','Internet':'internet','Asociatie':'asociatie','Chirie':'chirie',
       }
       const colKey = categorieToColKey[f.categorie||''] || 'alte'
       await supabase.from('cheltuieli').insert({
@@ -575,7 +575,7 @@ export default function FacturiPage() {
       'E.ON Gaz': 'eon_gaz', 'eon_gaz': 'eon_gaz',
       'E.ON Curent': 'eon_curent', 'E.ON DUO': 'eon_curent', 'eon_curent': 'eon_curent',
       'Urbica':'asociatie','TermoService':'asociatie','Royal':'asociatie',
-      'Salubris':'salubris','Internet':'internet','Asociatie':'asociatie',
+      'Salubris':'salubris','Internet':'internet','Asociatie':'asociatie','Chirie':'chirie',
     }
     const colKey = categorieToColKey[f.categorieLabel || ''] || categorieToColKey[f.categorie || ''] || 'alte'
     const { data, error } = await supabase.from('cheltuieli').insert({
@@ -645,6 +645,8 @@ export default function FacturiPage() {
       'Salubris': 'salubris', 'salubris': 'salubris',
       // Internet
       'Internet': 'internet', 'internet': 'internet',
+      // Chiria facturata de proprietar (ex. VMD Investment)
+      'Chirie': 'chirie', 'chirie': 'chirie',
       // Royal → asociatie
       'Royal': 'asociatie', 'royal': 'asociatie',
     }

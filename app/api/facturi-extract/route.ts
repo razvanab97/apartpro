@@ -12,6 +12,9 @@ const FURNIZORI: Record<string, string[]> = {
   'Vodafone':       ['vodafone','abonament vodafone'],
   'Royal':          ['royal','royal imob','royal property','bl. r7','r7 sc'],
   'Internet':       ['internet','fibra','broadband','rds','digi','telekom'],
+  // chiria facturata de proprietar (ex. VMD Investment la Urban Oasis / Mint Loft, cerut direct: „factura de la VMD se pune
+  // în locul chiriei”); VMD refactureaza uneori si utilitati - atunci tipul serviciului le numeste si merge la Asociație
+  'Chirie':         ['chirie','inchiriere','închiriere','contravaloare folosinta'],
   'Asociatie':      ['asociatie','fond rulment','intretinere','cheltuieli comune','e-bloc','ebloc','nota de plata','kondo plus'],
   'Alta':           [],
 }
@@ -143,8 +146,9 @@ Campul "facturi_multiple" e relevant DOAR pentru Royal cu mai multe luni intr-un
     // gazul se verifica inaintea energiei: furnizorul e „E.ON Energie România” si la gaz, deci „e.on energie” prindea si gazul
     // (furnizorul e mereu „E.ON Energie România”, deci energia + gazul se cauta doar in tipul serviciului / numele fisierului)
     const svc = ((parsed.tip_serviciu || '') + ' ' + (filename || '')).toLowerCase()
+    const eVmd = /vmd/.test(textLower) && !/utilit|refactur|intretinere|întreținere|apa |gaz|energie|curent|asociat/.test(svc)
     const eDuo = /e\.?on/.test(textLower) && (/\bduo\b/.test(textLower) || (/energie electric|electricitate|electricity|curent electric|kwh/.test(svc) && FURNIZORI['E.ON Gaz'].some(k => svc.includes(k))))
-    for (const [label, keywords] of eDuo ? [['E.ON DUO', ['']] as [string, string[]]] : Object.entries(FURNIZORI).sort(([x]) => x === 'E.ON Gaz' ? -1 : 0)) {
+    for (const [label, keywords] of eDuo ? [['E.ON DUO', ['']] as [string, string[]]] : eVmd ? [['Chirie', ['']] as [string, string[]]] : Object.entries(FURNIZORI).sort(([x]) => x === 'E.ON Gaz' ? -1 : 0)) {
       if (keywords.some(k => textLower.includes(k))) {
         categorieLabel = label
         categorie = label.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z_]/g, '')
