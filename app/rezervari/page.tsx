@@ -1,4 +1,5 @@
 'use client'
+import { useFirmeUmbrela } from '@/lib/firmeUmbrela'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { supabase, Rezervare, Apartament, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_FACTURARE_LABEL, LUNI, normalizeWaPhone, notificaProprietar, pretRezervareText } from '@/lib/supabase'
 import { PageHeader } from '@/components/Layout'
@@ -41,6 +42,8 @@ export default function RezervariPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [rezervari, setRezervari] = useState<any[]>([])
+  // rezervările „pe firmă, cu alt oaspete principal”: firma lângă numele oaspetelui (cerut direct)
+  const firme = useFirmeUmbrela(rezervari.length)
   const [apartamente, setApartamente] = useState<Apartament[]>([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<any>(emptyRez)
@@ -478,6 +481,7 @@ export default function RezervariPage() {
                       <td>
                         {culoareRez(r) && <span data-culoare-lista={culoareRez(r)} title={CULORI_REZ[culoareRez(r)!].sens} style={{display:'inline-block',width:9,height:9,borderRadius:3,background:CULORI_REZ[culoareRez(r)!].bg,marginRight:6,verticalAlign:'middle'}}/>}
                         <span style={{color:'var(--text)',fontWeight:500}}>{r.nume_client}</span>
+                        {firme[r.id] && <span data-firma-lista title="Rezervare pe firmă — numele de mai sus e oaspetele principal" style={{display:'inline-block',marginLeft:6,fontSize:11,fontWeight:600,color:'#93C5FD',background:'rgba(96,165,250,0.12)',border:'1px solid rgba(96,165,250,0.3)',borderRadius:6,padding:'1px 6px',verticalAlign:'middle'}}>🏢 {firme[r.id]}</span>}
                         <br/>
                         <span style={{fontSize:11,color:'var(--text3)'}}>
                           {r.nr_persoane} pers

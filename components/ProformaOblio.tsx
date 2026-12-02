@@ -8,17 +8,20 @@ import { supabase } from '@/lib/supabase'
 // TVA vin din contul Oblio (prin ContaFlow); ultima firmă aleasă se ține minte. Clientul = firma rezervării (🏢, factură
 // pe firmă) sau oaspetele. Proforma nu e fiscală: nu ajunge în SPV și nu schimbă „Facturare”.
 
-type Firma = { cif: string; nume: string; serii: string[]; tva: { nume: string; procent: number; implicit: boolean }[] }
-type Proforma = { serie: string; numar: string; link: string | null; firma: string; data: string; suma: number; client?: string; la: string }
+type Firma = { cif: string; nume: string; serii: string[]; seriiFactura?: string[]; tva: { nume: string; procent: number; implicit: boolean }[] }
+type Proforma = { serie: string; numar: string; link: string | null; firma: string; cif?: string; data: string; suma: number; client?: string; la: string
+  platita_la?: string | null; factura?: { serie: string; numar: string; link: string | null; data?: string } | null }
 const CHEIE_FIRMA = 'proforma_firma_aleasa'
 const azi = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 const lei = (n: number) => n.toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const zz = (d: string) => d ? d.split('-').reverse().join('.') : ''
 const lbl: React.CSSProperties = { fontSize: 11.5, fontWeight: 600, color: 'rgba(186,214,255,0.65)', marginBottom: 5, display: 'block' }
 
-export default function ProformaOblio({ rezervareId, activ, client, numeClient, suma, sumaText, nesalvat }: {
+export default function ProformaOblio({ rezervareId, activ, client, numeClient, suma, sumaText, nesalvat, facturaRh, onFacturata }: {
   rezervareId?: string; activ: boolean; client: { pj?: boolean; firma?: string; cui?: string } & Record<string, any>; numeClient: string
   suma: number | ''; sumaText: string; nesalvat: boolean
+  facturaRh?: string | null          // factura RH a rezervării (dacă există, proforma nu se mai transformă în factură)
+  onFacturata?: () => void           // fereastra rezervării trece pe „Facturată” (și în „original”, ca salvarea automată să nu rescrie)
 }) {
   const [firme, setFirme] = useState<Firma[] | null>(null)
   const [eroareFirme, setEroareFirme] = useState('')
@@ -26,6 +29,9 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
   const [lista, setLista] = useState<Proforma[]>([])
   const [etapa, setEtapa] = useState<'idle' | 'confirm' | 'trimit'>('idle')
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({})
+  // „Transformă în factură” pe proforma i: seria de facturi + data, cu confirmare
+  const [conv, setConv] = useState<{ i: number; serie: string; data: string; trimit?: boolean } | null>(null)
+  const [platSalvez, setPlatSalvez] = useState<number | null>(null)
 
   useEffect(() => {
     if (!activ || firme) return
@@ -63,20 +69,78 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
     } catch (e) { setMsg({ err: e instanceof Error ? e.message : 'Emiterea proformei a eșuat' }); setEtapa('idle') }
   }
 
+  async function peProforma(i: number, corp: Record<string, any>) {
+    const r = await fetch('/api/proforma-oblio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rezervareId, index: i, ...corp }) })
+    const o = await r.json().catch(() => ({}))
+    if (Array.isArray(o.lista)) setLista(o.lista)
+    return { ok: r.ok && Array.isArray(o.lista), o }
+  }
+  async function platita(i: number, da: boolean) {
+    setPlatSalvez(i); setMsg({})
+    const { ok, o } = await peProforma(i, { actiune: 'platita', platita: da }).catch(() => ({ ok: false, o: {} as any }))
+    if (!ok) setMsg({ err: o.error || 'Nu am putut salva' })
+    setPlatSalvez(null)
+  }
+  async function transforma() {
+    if (!conv) return
+    setConv({ ...conv, trimit: true }); setMsg({})
+    const { ok, o } = await peProforma(conv.i, { actiune: 'factura', serieFactura: conv.serie, dataEmitere: conv.data }).catch(e => ({ ok: false, o: { error: e instanceof Error ? e.message : '' } as any }))
+    if (!ok) { setMsg({ err: o.error || 'Emiterea facturii a eșuat' }); setConv({ ...conv, trimit: false }); return }
+    const fa = o.factura || o.lista?.[conv.i]?.factura
+    setConv(null); onFacturata?.()
+    setMsg({ ok: `✓ Factura ${fa?.serie || ''} ${fa?.numar || ''} emisă din proformă${o.avertisment ? ` — ${o.avertisment}` : ''}` })
+  }
+  const facturaDinProforma = lista.find(p => p.factura?.numar)?.factura
+
   return (
     <div data-proforma>
       {lista.length > 0 && (
         <div data-proforme-emise style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
-          {lista.map((p, i) => (
-            <div key={i} className="rz-invoice">
-              <FileText size={16} style={{ color: '#7BC8FF', flexShrink: 0 }} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 700 }}>Proformă {p.serie} {p.numar}</div>
-                <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)' }}>{p.firma} · {zz(p.data)} · {lei(Number(p.suma) || 0)} lei{p.client ? ` · ${p.client}` : ''}</div>
+          {lista.map((p, i) => {
+            const fp = firme?.find(x => x.cif === p.cif), seriiF = fp?.seriiFactura || []
+            const poateFactura = !p.factura?.numar && !facturaDinProforma && !facturaRh
+            return (
+              <div key={i} data-proforma-emisa={i} className="rz-invoice" style={{ flexWrap: 'wrap', rowGap: 8 }}>
+                <FileText size={16} style={{ color: '#7BC8FF', flexShrink: 0 }} />
+                <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                  <div style={{ fontWeight: 700 }}>Proformă {p.serie} {p.numar}
+                    {p.platita_la && <span data-proforma-platita style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#4ADE80' }}>✓ plătită {zz(p.platita_la.slice(0, 10))}</span>}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)' }}>{p.firma} · {zz(p.data)} · {lei(Number(p.suma) || 0)} lei{p.client ? ` · ${p.client}` : ''}</div>
+                  {p.factura?.numar && <div data-proforma-factura style={{ fontSize: 12, fontWeight: 700, color: '#4ADE80', marginTop: 3 }}>→ Factura {p.factura.serie} {p.factura.numar}{p.factura.data ? ` din ${zz(p.factura.data)}` : ''}
+                    {p.factura.link && <a href={p.factura.link} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8, color: '#7BC8FF', fontWeight: 600 }}>PDF factură <ExternalLink size={11} /></a>}</div>}
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
+                  {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="rz-btn">PDF <ExternalLink size={12} /></a>}
+                  <button type="button" data-proforma-plata={i} className="rz-btn" disabled={platSalvez === i} onClick={() => void platita(i, !p.platita_la)}>
+                    {platSalvez === i ? <Loader2 size={12} className="rz-spin" /> : p.platita_la ? 'Nu e plătită' : '✓ Plătită'}
+                  </button>
+                  {poateFactura && <button type="button" data-proforma-transforma={i} className="rz-btn rz-btn-go" disabled={!fp || !seriiF.length || nesalvat}
+                    title={!fp ? 'Se încarcă firmele din Oblio…' : !seriiF.length ? `${p.firma} nu are serie de facturi în Oblio` : 'Emite factura fiscală pe baza acestei proforme'}
+                    onClick={() => { setMsg({}); setConv({ i, serie: seriiF[0], data: azi() }) }}>Transformă în factură</button>}
+                </div>
+                {conv?.i === i && fp && (
+                  <div data-proforma-conv className="rz-confirm" style={{ flexBasis: '100%' }}>
+                    <div className="rz-grid rz-2" style={{ marginBottom: 8 }}>
+                      {seriiF.length > 1 && <div><span style={lbl}>Seria facturii</span><select data-proforma-conv-serie value={conv.serie} onChange={e => setConv({ ...conv, serie: e.target.value })}>{seriiF.map(s => <option key={s} value={s}>{s}</option>)}</select></div>}
+                      <div><span style={lbl}>Data facturii</span><input data-proforma-conv-data type="date" max={azi()} value={conv.data} onChange={e => setConv({ ...conv, data: e.target.value })} /></div>
+                    </div>
+                    <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+                      Emiți factura <b>{conv.serie}</b> pe <b>{p.firma}</b>, din {zz(conv.data)}, pe baza proformei <b>{p.serie} {p.numar}</b> ({lei(Number(p.suma) || 0)} lei).
+                      <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)', marginTop: 4 }}>Factura e document fiscal: Oblio preia clientul și sumele din proformă, iar trimiterea în SPV (e-Factura) urmează setările firmei în Oblio. Rezervarea trece pe „Facturată”; o stornare se face din Oblio.</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                      <button type="button" className="rz-btn" disabled={conv.trimit} onClick={() => setConv(null)}>Renunță</button>
+                      <button type="button" data-proforma-conv-da className="rz-btn rz-btn-go" disabled={conv.trimit || !conv.data || conv.data > azi()} onClick={() => void transforma()}>
+                        {conv.trimit ? <><Loader2 size={14} className="rz-spin" /> Se emite…</> : 'Da, emite factura'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-              {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="rz-btn" style={{ marginLeft: 'auto' }}>PDF <ExternalLink size={12} /></a>}
-            </div>
-          ))}
+            )
+          })}
+          {!facturaDinProforma && facturaRh && <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.55)' }}>Rezervarea are deja factura {facturaRh} — proformele nu se mai transformă în factură.</div>}
         </div>
       )}
       {eroareFirme ? <div className="rz-msg rz-msg-err"><AlertTriangle size={13} /> {eroareFirme}</div>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { cursRezervareServer } from '@/lib/cursBnr'
 import { livreazaReamintiri, adaugaInbox } from '@/lib/reamintiri'
+import { deIncasatAzi } from '@/lib/sanatateRezervari'
 
 export const dynamic = 'force-dynamic'
 const CRON_SECRET = process.env.CRON_SECRET || 'apartpro-cron-2026'
@@ -36,12 +37,8 @@ export async function GET(req: NextRequest) {
     .select('id,nume_client,data_checkin,data_checkout,canal,status_plata,valoare_bruta,suma_incasata,moneda,avans,camera_semnalata,apartament:apartamente(nume,nota)')
     .neq('status_rezervare', 'anulata').lte('data_checkin', azi).gt('data_checkout', azi).limit(500)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  const deIncasat = (data || []).filter((r: any) => r.status_plata !== 'achitat' && r.canal !== 'airbnb' && r.camera_semnalata !== 'NEALOCAT')
-    .map((r: any) => {
-      const total = Number(r.valoare_bruta) || Number(r.suma_incasata) || 0
-      return { r, rest: Math.round((total - (Number(r.avans) || 0)) * 100) / 100, sosesteAzi: r.data_checkin === azi }
-    }).filter(x => x.rest > 0)
-    .sort((a, b) => Number(b.sosesteAzi) - Number(a.sosesteAzi) || String(a.r.apartament?.nota || '').localeCompare(String(b.r.apartament?.nota || '')))
+  // aceeași regulă ca în panoul „Sănătatea rezervărilor” de pe Dashboard (lib/sanatateRezervari)
+  const deIncasat = deIncasatAzi((data || []) as any[], azi)
 
   // avansurile de incasat (avans_cerut, „până la data” avans_termen) cu termenul azi sau trecut, inca neprimite integral,
   // pe rezervari ne-anulate care nu s-au terminat; query separat: fara migrarea avans_cerut doar se sare peste ele

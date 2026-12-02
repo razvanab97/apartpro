@@ -963,7 +963,11 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
             </Group>
             <Group title="Factură proformă">
               <ProformaOblio rezervareId={editing.id} activ={tab === 'factura'} client={clientFact} numeClient={editing.nume_client || ''} suma={sumaFact} nesalvat={arePending()}
-                sumaText={`${fmt(Number(sumaFact) > 0 ? Number(sumaFact) : Number(editing.valoare_bruta) || 0)} ${moneda}${moneda !== 'RON' ? ' (în lei, la cursul BNR)' : ''}`} />
+                sumaText={`${fmt(Number(sumaFact) > 0 ? Number(sumaFact) : Number(editing.valoare_bruta) || 0)} ${moneda}${moneda !== 'RON' ? ' (în lei, la cursul BNR)' : ''}`}
+                facturaRh={editing.factura_numar ? `${editing.factura_serie || ''} ${editing.factura_numar}`.trim() : null}
+                // fără onReload aici: reîncărcarea listei demontează fereastra (se întorcea pe tabul Rezervare și factura nu se mai vedea);
+                // lista se reîncarcă la închidere, ca după orice salvare
+                onFacturata={() => { const patch = { status_facturare: 'facturata' }; set(patch); setOriginal((o: any) => ({ ...o, ...patch })); autoSalvate.current = true }} />
             </Group>
             <Group title="Factură">
               {editing.factura_numar ? (

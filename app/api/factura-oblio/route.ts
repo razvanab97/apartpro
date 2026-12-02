@@ -38,6 +38,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ serie: r.factura_serie, numar: r.factura_numar, link: r.factura_link, dejaEmisa: true })
   }
   if (r.status_rezervare === 'anulata') return NextResponse.json({ error: 'Rezervarea e anulată' }, { status: 400 })
+  // factura emisă deja din proformă (Transformă în factură, altă firmă / serie) -> nu emitem și RH (venit dublat)
+  const { data: pf } = await supabase.from('setari').select('valoare').eq('cheie', `proforme_${r.id}`).maybeSingle()
+  let dinProf: any = null; try { const v = JSON.parse(pf?.valoare || '[]'); if (Array.isArray(v)) dinProf = v.find((x: any) => x?.factura?.numar) } catch {}
+  if (dinProf) return NextResponse.json({ error: `Rezervarea are deja factura ${dinProf.factura.serie} ${dinProf.factura.numar}, emisă din proforma ${dinProf.serie} ${dinProf.numar} (${dinProf.firma}). Stornează-o în Oblio dacă vrei alta.` }, { status: 400 })
 
   // domiciliul real al clientului (cerut pentru SPV) + data emiterii alese in fereastra rezervarii; se pastreaza la
   // rezervare (setari client_factura_<id>), ca sa nu le mai scrii a doua oara

@@ -1,4 +1,6 @@
 'use client'
+import { useFirmeUmbrela } from '@/lib/firmeUmbrela'
+import { urmatorulNrAbh } from '@/lib/nrRezervare'
 import { textOre } from '@/lib/oreRezervare'
 import { useEffect, useState, useRef } from 'react'
 import { CHEIE_BLOCARI, parseBlocari, blocataIn, type Blocare } from '@/lib/blocariProprietar'
@@ -89,6 +91,8 @@ function proRataMonth(r: Rez, y: number, m: number): number {
 
 export default function CalendarPage() {
   const [rezAll, setRezAll]     = useState<Rez[]>([])
+  // rezervările „pe firmă, cu alt oaspete principal”: { id: firma } - firma se vede lângă numele oaspetelui (cerut direct)
+  const firme = useFirmeUmbrela(rezAll)
   // zilele blocate de proprietari din calendarul lor (/p/<token>) - vezi lib/blocariProprietar.ts
   const [blocari, setBlocari]   = useState<Blocare[]>([])
   // mentenanta (blocare din calendar pana la „Mentenanță rezolvată”, cu informatii)
@@ -348,8 +352,10 @@ export default function CalendarPage() {
     const nopti = nightsBetween(newRez.checkin, newRez.checkout)
 
     // Numar rezervare automat (la grup: unul pe apartament, consecutive)
-    const { count: totalRez } = await supabase.from('rezervari').select('*',{count:'exact',head:true})
-    const nrRez = `ABH-${100 + (totalRez || 0)}`
+    // cel mai mare ABH-N existent + 1 (cerut direct; înainte: 100 + câte rezervări sunt, care se putea repeta după o ștergere)
+    let nrBaza:number
+    try { nrBaza = await urmatorulNrAbh() } catch(e) { setSaving(false); setSaveError('Nu am putut calcula numărul rezervării: '+(e instanceof Error?e.message:'')); return }
+    const nrRez = `ABH-${nrBaza}`
     const linii:GrupLinie[] = [{ aptId:newRez.aptId, pret:newRez.pret, persoane:newRez.persoane, ...oaspete0 }, ...grup]
     const codGrup = linii.length>1 ? `GR-${nrRez}` : null
     const notaGrup = codGrup ? `👥 Grup ${codGrup} · Firmă: ${newRez.nume.replace(/[:|]/g,' ').trim()}: ${linii.map(l=>apts.find(a=>a.id===l.aptId)?.nota||apts.find(a=>a.id===l.aptId)?.nume||'?').join(' + ')}` : ''
@@ -369,7 +375,7 @@ export default function CalendarPage() {
       status_rezervare: 'confirmata',
       status_plata: l.pret ? 'achitat' : 'neachitat',
       status_decont: 'nedecontat',
-      observatii: [`${i ? `ABH-${100 + (totalRez || 0) + i}` : nrRez}${newRez.cnp?' | CNP: '+newRez.cnp:''}`, notaGrup, newRez.notite.trim()].filter(Boolean).join(' | '),
+      observatii: [`${i ? `ABH-${nrBaza + i}` : nrRez}${newRez.cnp?' | CNP: '+newRez.cnp:''}`, notaGrup, newRez.notite.trim()].filter(Boolean).join(' | '),
     }))).setHeader('x-sursa', 'calendar').select()
     const saved = savedAll?.[0]
 
@@ -870,7 +876,7 @@ export default function CalendarPage() {
                                       <span style={{ fontSize:10, color:style.sub, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', lineHeight:1.2, marginTop:1 }}>{style.icon?`${style.icon} `:''}{r.nr_nopti||'?'}n · {r.canal}</span>
                                     </>
                                   })()
-                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{grupDin(r.observatii)&&<span title={`Grup ${grupDin(r.observatii)!.firma}: ${grupDin(r.observatii)!.apts}`} style={{ marginRight:4 }}>👥</span>}{r.nume_client}</span>
+                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{grupDin(r.observatii)&&<span title={`Grup ${grupDin(r.observatii)!.firma}: ${grupDin(r.observatii)!.apts}`} style={{ marginRight:4 }}>👥</span>}{firme[r.id]&&<span data-firma-bara title={`Pe firmă: ${firme[r.id]}`} style={{ marginRight:4 }}>🏢</span>}{r.nume_client}{firme[r.id]&&<span style={{ fontWeight:500, opacity:0.7 }}> · {firme[r.id]}</span>}</span>
                               }
                             </div>
                           )
@@ -1028,7 +1034,7 @@ export default function CalendarPage() {
                           {apt.nota&&<span style={{ fontSize:10,fontWeight:700,color:'#4DA3FF',background:'rgba(77,163,255,0.15)',padding:'2px 6px',borderRadius:4,fontFamily:'monospace' }}>{apt.nota}</span>}
                           <span style={{ fontSize:12,color:'rgba(214,228,244,0.8)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' }}>{apt.nume}</span>
                         </div>
-                        <div style={{ fontSize:13,fontWeight:600,color:'#fff',marginBottom:3 }}>{r.nume_client}</div>
+                        <div style={{ fontSize:13,fontWeight:600,color:'#fff',marginBottom:3 }}>{r.nume_client}{firme[r.id]&&<span style={{ fontWeight:500,color:'#93C5FD' }}> · 🏢 {firme[r.id]}</span>}</div>
                         <div style={{ fontSize:10,color:'rgba(159,215,255,0.4)',marginBottom:phone?7:0 }}>CI: {r.data_checkin?.slice(5)} · CO: {r.data_checkout?.slice(5)}{r.nr_persoane?` · 👥 ${r.nr_persoane}`:''}</div>
                         {phone&&<a href={`https://wa.me/${phone.replace(/\D/g,'')}`} target="_blank" rel="noreferrer"
                           style={{ display:'inline-flex',alignItems:'center',gap:5,fontSize:11,fontWeight:600,color:'#4ADE80',textDecoration:'none',background:'rgba(74,222,128,0.1)',border:'1px solid rgba(74,222,128,0.25)',padding:'4px 9px',borderRadius:6 }}>
@@ -1434,6 +1440,7 @@ Echipa AB Homes Iași`)}
         return (
           <div data-hover-rez data-previz-rez={previz?'1':undefined} style={{ position:'fixed', left, top, width:w, zIndex:90, pointerEvents:'none', background:'rgba(8,18,36,0.97)', border:'1px solid rgba(159,215,255,0.2)', borderLeft:`3px solid ${csR(h).bg}`, borderRadius:10, padding:'10px 12px', boxShadow:'0 10px 30px rgba(0,0,0,0.55)', fontSize:12, color:'rgba(214,228,244,0.85)', display:'flex', flexDirection:'column', gap:4 }}>
             <div style={{ fontSize:14, fontWeight:700, color:'#fff', lineHeight:1.25, wordBreak:'break-word' }}>{h.nume_client||'—'}</div>
+            {firme[h.id] && <div data-firma-previz style={{ color:'#93C5FD', fontWeight:600, wordBreak:'break-word' }}>🏢 {firme[h.id]} <span style={{ color:'rgba(159,215,255,0.55)', fontWeight:400 }}>· plătitor</span></div>}
             <div style={{ fontFamily:'monospace' }}>📞 {h.telefon_client||'fără telefon'}</div>
             <div>📍 <b style={{ color:'#fff', fontWeight:600 }}>{h.apartament?.nume||'—'}</b>{h.apartament?.adresa?<span style={{ color:'rgba(159,215,255,0.55)' }}> · {h.apartament.adresa}</span>:null}</div>
             <div style={{ color:'rgba(159,215,255,0.55)' }}>{h.data_checkin?.slice(8,10)}.{h.data_checkin?.slice(5,7)} → {h.data_checkout?.slice(8,10)}.{h.data_checkout?.slice(5,7)} · {h.nr_nopti||nightsBetween(h.data_checkin,h.data_checkout)} nopți{h.nr_persoane?` · ${h.nr_persoane} pers.`:''} · {h.canal}</div>
@@ -1446,7 +1453,7 @@ Echipa AB Homes Iași`)}
       {tooltip && (
         <div data-rez="1" onClick={e=>e.stopPropagation()} style={{ position:'fixed', left:Math.min(tooltip.x+14,window.innerWidth-300), top:Math.max(12,Math.min(tooltip.y-10,window.innerHeight-560)), zIndex:100, background:'rgba(8,18,36,0.98)', backdropFilter:'blur(20px)', WebkitBackdropFilter:'blur(20px)', border:'1px solid rgba(159,215,255,0.2)', borderTop:`3px solid ${csR(tooltip.rez).bg}`, borderRadius:12, padding:'18px 20px', width:290, boxShadow:'0 16px 48px rgba(0,0,0,0.6)', maxHeight:'calc(100vh - 24px)', overflowY:'auto' as const }}>
           <div style={{ display:'flex',alignItems:'flex-start',gap:8,marginBottom:6 }}>
-            <div style={{ flex:1,minWidth:0,fontSize:17,fontWeight:700,color:'#fff' }}>{tooltip.rez.nume_client}</div>
+            <div style={{ flex:1,minWidth:0,fontSize:17,fontWeight:700,color:'#fff' }}>{tooltip.rez.nume_client}{firme[tooltip.rez.id]&&<div data-firma-tooltip style={{ fontSize:12.5,fontWeight:600,color:'#93C5FD',marginTop:2 }}>🏢 {firme[tooltip.rez.id]} · pe firmă</div>}</div>
             <button onClick={()=>{ setEditId(tooltip.rez.id); setTooltip(null) }} title="Editează rezervarea"
               style={{ display:'flex',alignItems:'center',gap:5,flexShrink:0,padding:'5px 10px',borderRadius:8,border:'1px solid rgba(77,163,255,0.45)',background:'rgba(77,163,255,0.16)',color:'#7BC8FF',fontSize:12,fontWeight:700,cursor:'pointer' }}>
               <Pencil size={12}/> Editează

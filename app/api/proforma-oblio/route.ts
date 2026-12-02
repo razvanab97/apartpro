@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 // în browser). Firma emitentă se alege (orice firmă din contul Oblio, cu seria ei de proforme); proforma nu e fiscală,
 // nu ajunge în SPV și nu schimbă starea de facturare a rezervării. Proformele emise se țin în setari proforme_<id>.
 // GET  = firmele din Oblio cu seriile de proformă și cotele de TVA
-// POST = emite proforma pentru rezervare
+// POST = emite proforma pentru rezervare; cu actiune 'platita' / 'factura' + index = pe o proformă deja emisă
 
 const cheie = (id: string) => `proforme_${id}`
 function contaflow() {
@@ -29,8 +29,48 @@ export async function GET() {
   }
 }
 
+async function citesteLista(rezId: string): Promise<any[]> {
+  const { data: pr } = await supabase.from('setari').select('valoare').eq('cheie', cheie(rezId)).maybeSingle()
+  try { const v = JSON.parse(pr?.valoare || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+}
+const scrieLista = (rezId: string, l: any[]) => supabase.from('setari').upsert({ cheie: cheie(rezId), valoare: JSON.stringify(l) }, { onConflict: 'cheie' })
+
+// pe o proformă deja emisă: „plătită” (doar marcaj la noi) sau „transformă în factură” (factura fiscală prin Oblio, pe baza
+// proformei, în seria de facturi aleasă a aceleiași firme; rezervarea devine „Facturată”)
+async function peProforma(b: any) {
+  const rezId = String(b.rezervareId || ''), i = Number(b.index)
+  const lista = await citesteLista(rezId), p = lista[i]
+  if (!p) return NextResponse.json({ error: 'Proforma nu mai e în lista rezervării — reîncarcă fereastra' }, { status: 404 })
+  if (b.actiune === 'platita') {
+    lista[i] = { ...p, platita_la: b.platita ? new Date().toISOString() : null }
+    const { error } = await scrieLista(rezId, lista)
+    return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ lista })
+  }
+  if (p.factura?.numar) return NextResponse.json({ lista, dejaEmisa: true })   // apăsat de două ori: aceeași factură
+  const c = contaflow()
+  if (!c) return NextResponse.json({ error: 'Facturarea nu e configurată (CONTAFLOW_URL / CONTAFLOW_FACTURARE_SECRET)' }, { status: 500 })
+  const { data: r } = await supabase.from('rezervari').select('id,factura_serie,factura_numar,status_rezervare').eq('id', rezId).single()
+  if (!r) return NextResponse.json({ error: 'Rezervare negăsită' }, { status: 404 })
+  if (r.factura_numar) return NextResponse.json({ error: `Rezervarea are deja factura ${r.factura_serie} ${r.factura_numar} — o a doua factură ar dubla venitul` }, { status: 400 })
+  if (lista.some((x, j) => j !== i && x.factura?.numar)) { const x = lista.find((y, j) => j !== i && y.factura?.numar); return NextResponse.json({ error: `Rezervarea are deja factura ${x.factura.serie} ${x.factura.numar} (din proforma ${x.serie} ${x.numar})` }, { status: 400 }) }
+  let resp: Response
+  try {
+    resp = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-apartpro-secret': c.secret },
+      body: JSON.stringify({ actiune: 'factura', cif: p.cif, serieFactura: b.serieFactura, dataEmitere: b.dataEmitere, proforma: { serie: p.serie, numar: p.numar } }) })
+  } catch (e) { return NextResponse.json({ error: 'ContaFlow nu răspunde: ' + (e instanceof Error ? e.message : '') }, { status: 502 }) }
+  const out = await resp.json().catch(() => ({ error: `ContaFlow a răspuns ${resp.status}` }))
+  if (!resp.ok || !out.numar) return NextResponse.json({ error: out.error || 'Emiterea facturii a eșuat' }, { status: resp.status >= 400 ? resp.status : 502 })
+  lista[i] = { ...p, factura: { serie: out.serie, numar: out.numar, link: out.link || null, data: out.data, la: new Date().toISOString() }, platita_la: p.platita_la || null }
+  const { error: e1 } = await scrieLista(rezId, lista)
+  const { error: e2 } = await supabase.from('rezervari').update({ status_facturare: 'facturata' }).setHeader('x-sursa', 'proforma').eq('id', rezId)
+  const err = e1 || e2
+  return NextResponse.json({ lista, factura: lista[i].factura, avertisment: err ? `Factura s-a emis în Oblio, dar nu s-a salvat complet la rezervare: ${err.message}` : null })
+}
+
 export async function POST(req: NextRequest) {
-  const { rezervareId, cif, serie, tva, dataEmitere, client, suma } = await req.json().catch(() => ({}))
+  const corp = await req.json().catch(() => ({}))
+  if (corp?.actiune === 'platita' || corp?.actiune === 'factura') return peProforma(corp)
+  const { rezervareId, cif, serie, tva, dataEmitere, client, suma } = corp
   if (!rezervareId) return NextResponse.json({ error: 'Salvează întâi rezervarea' }, { status: 400 })
   const c = contaflow()
   if (!c) return NextResponse.json({ error: 'Facturarea nu e configurată (CONTAFLOW_URL / CONTAFLOW_FACTURARE_SECRET)' }, { status: 500 })
@@ -51,8 +91,7 @@ export async function POST(req: NextRequest) {
   const sumaLei = Math.round(sumaMoneda * curs * 100) / 100
   if (!(sumaLei > 0)) return NextResponse.json({ error: 'Rezervarea nu are sumă — completează totalul sau „Sumă de facturat”' }, { status: 400 })
 
-  const { data: pr } = await supabase.from('setari').select('valoare').eq('cheie', cheie(r.id)).maybeSingle()
-  let lista: any[] = []; try { const v = JSON.parse(pr?.valoare || '[]'); if (Array.isArray(v)) lista = v } catch {}
+  const lista = await citesteLista(r.id)
   const nopti = Math.max(0, Math.round((new Date(r.data_checkout).getTime() - new Date(r.data_checkin).getTime()) / 86400000))
   const cl = client && typeof client === 'object' ? client : {}
 

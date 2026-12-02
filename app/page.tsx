@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { format } from 'date-fns'
 import { ro } from 'date-fns/locale'
 import FataDeAnulTrecut from '@/components/FataDeAnulTrecut'
+import SanatateRezervari from '@/components/SanatateRezervari'
 import { useEvolutieLunara, GraficVenituri } from '@/components/EvolutieLunara'
 import { laLei } from '@/lib/moneda'
 
@@ -1100,6 +1101,9 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+
+        {/* ══ SANATATEA REZERVARILOR: de încasat azi + suprapuneri / fără apartament / fără sumă ══ */}
+        <SanatateRezervari/>
 
         {/* ══ FATA DE ANUL TRECUT + PROGNOZA (luna curenta si urmatoare) ══ */}
         <div className="dash-doar-pc"><FataDeAnulTrecut/></div>
