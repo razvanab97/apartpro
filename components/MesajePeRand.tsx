@@ -263,13 +263,14 @@ export default function MesajePeRand(p: {
                         {n.apt && <span style={{ fontSize: 13.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.apt}</span>}
                       </div>
                     )}
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
+                    {/* textul pe toată lățimea, butoanele sub el (lângă text îl striveau într-o coloană de o literă pe telefon) */}
+                    <div data-nr-card style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 800, fontSize: 14, color: '#E8F4FF' }}>{n.nume_client}</div>
                         <div style={{ fontSize: 11.5, color: 'rgba(159,215,255,0.5)' }}>sosește {fmtZi(n.data_checkin)}{(() => { const z = Math.round((Date.parse(n.data_checkin + 'T12:00:00') - Date.parse(new Date().toLocaleDateString('sv-SE') + 'T12:00:00')) / 864e5); return <b data-zile-pana style={{ color: z <= 1 ? '#F87171' : z <= 3 ? '#FBBF24' : 'rgba(159,215,255,0.65)' }}> · {z <= 0 ? 'azi' : z === 1 ? 'mâine' : `în ${z} zile`}</b> })()} · {n.canal}{n.cod ? ` · ${n.cod}` : ''}</div>
                         {n.email && <div data-email-oaspete style={{ fontSize: 11, color: 'rgba(159,215,255,0.45)', overflowWrap: 'anywhere' }}>✉ {n.email}</div>}
                       </div>
-                      <div style={{ display: 'flex', gap: 5, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                         {[['nume', 'Copiază numele', n.nume_client], ...(n.cod ? [['cod', 'Copiază codul', n.cod]] : []), ...(n.email ? [['email', 'Copiază emailul', n.email]] : [])].map(([t, l, v]) => { const k = n.id + t, ok = copiatNr === k
                           return <button key={t} data-copiaza-nr={t} onClick={() => copiazaNr(k, String(v || ''))} style={{ border: `1px solid ${ok ? 'rgba(74,222,128,0.5)' : 'rgba(159,215,255,0.25)'}`, background: ok ? 'rgba(74,222,128,0.12)' : 'rgba(77,163,255,0.08)', color: ok ? '#4ADE80' : '#9FD7FF', borderRadius: 8, padding: '5px 9px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>{ok ? '✓ Copiat' : `⧉ ${l}`}</button> })}
                       </div>
