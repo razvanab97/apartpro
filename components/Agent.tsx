@@ -26,7 +26,7 @@ type Mod = 'general' | 'facturi'
 type Ctx = { rezervare_id: string; rezervare_nume?: string } | null
 type Jurnal = { id: string; ts: number; actiune: string; titlu: string; descriere: string; undo: any; anulat?: boolean }
 
-const CHEIE_CONV = 'agent_conv_v1', CHEIE_JURNAL = 'agent_jurnal', CHEIE_INBOX_VAZUT = 'agent_inbox_vazut', CHEIE_MOD = 'agent_mod'
+const CHEIE_CONV = 'agent_conv_v1', CHEIE_JURNAL = 'agent_jurnal', CHEIE_INBOX_VAZUT = 'agent_inbox_vazut', CHEIE_MOD = 'agent_mod', CHEIE_DIM = 'agent_dim', CHEIE_INP_H = 'agent_inp_h'
 // fiecare mod are conversatia lui (cerut direct: „acesta e generalul, să putem să selectăm cumva unul prin care să identifice facturile”)
 const cheieConv = (m: Mod) => m === 'facturi' ? 'agent_conv_facturi_v1' : CHEIE_CONV
 const SUGESTII_FACTURI = ['Ce facturi am de plătit?', 'Ce facturi sunt restante?', 'Ce am de plătit săptămâna asta?']
@@ -284,6 +284,32 @@ export default function Agent() {
   const endRef = useRef<HTMLDivElement>(null)
   const recRef = useRef<any>(null)
   const inpRef = useRef<HTMLTextAreaElement>(null)
+  // fereastra si campul de text se pot trage mai mari (cerut direct: „sa putem sa o tragem, atat zona de adaugat text cat si
+  // restul cadranului”) - marimea ramane salvata in browser; dublu-clic pe maner = marimea initiala
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [dim, setDim] = useState<{ w: number; h: number } | null>(null)
+  const [inpH, setInpH] = useState<number | null>(null)
+  useEffect(() => { try { const d = JSON.parse(localStorage.getItem(CHEIE_DIM) || 'null'); if (d?.w && d?.h) setDim(d); const h = Number(localStorage.getItem(CHEIE_INP_H)); if (h > 0) setInpH(h) } catch {} }, [])
+  const limDim = (w: number, h: number) => ({ w: Math.round(Math.max(340, Math.min(w, window.innerWidth - 48))), h: Math.round(Math.max(380, Math.min(h, window.innerHeight - 110))) })
+  function trageFereastra(e: React.PointerEvent, ax: 'x' | 'y' | 'xy') {
+    const r = panelRef.current?.getBoundingClientRect(); if (!r) return
+    e.preventDefault(); const x0 = e.clientX, y0 = e.clientY; let ult = { w: r.width, h: r.height }
+    const mv = (ev: PointerEvent) => { ult = limDim(ax === 'y' ? r.width : r.width + x0 - ev.clientX, ax === 'x' ? r.height : r.height + y0 - ev.clientY); setDim(ult) }
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem(CHEIE_DIM, JSON.stringify(ult)) } catch {} }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
+  }
+  function trageText(e: React.PointerEvent) {
+    const ta = inpRef.current; if (!ta) return
+    e.preventDefault(); const y0 = e.clientY, h0 = ta.getBoundingClientRect().height; let ult = h0
+    const max = () => Math.max(80, (panelRef.current?.getBoundingClientRect().height || 600) * 0.65)
+    const mv = (ev: PointerEvent) => { ult = Math.round(Math.max(40, Math.min(h0 + y0 - ev.clientY, max()))); setInpH(ult) }
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem(CHEIE_INP_H, String(ult)) } catch {} }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
+  }
+  function marimeInitiala() { setDim(null); try { localStorage.removeItem(CHEIE_DIM) } catch {} }
+  function textInitial() { setInpH(null); try { localStorage.removeItem(CHEIE_INP_H) } catch {} }
+  // campul de text creste singur cu continutul (pana la 160 px) cat timp nu i-ai tras tu inaltimea
+  useEffect(() => { const ta = inpRef.current; if (!ta) return; if (inpH) { ta.style.height = inpH + 'px'; return } ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 160) + 'px' }, [input, inpH, open, jurnal])
   // capturi atasate la mesaj (cerut direct: „să putem adăuga poze din clipboard, chiar mai multe, și să facă rezervarea direct”):
   // lipite (Cmd+V) in campul de text sau alese cu 📎 - Airbnb / Booking / buletin; se trimit la AI odata cu mesajul
   const [atasate, setAtasate] = useState<Captura[]>([])
@@ -644,8 +670,12 @@ export default function Agent() {
   return (
     <>
       <style>{`.ag-spin{animation:spin 1s linear infinite} @keyframes agPulse{0%,100%{box-shadow:0 0 0 0 rgba(124,155,255,.45)}50%{box-shadow:0 0 0 10px rgba(124,155,255,0)}}
-        .ag-panel{position:fixed;bottom:90px;right:24px;width:440px;height:min(680px,calc(100vh - 120px));z-index:1001}
-        @media (max-width:640px){.ag-panel{inset:0;width:auto;height:auto;bottom:0;right:0;border-radius:0!important}}`}</style>
+        .ag-panel{position:fixed;bottom:90px;right:24px;width:var(--ag-w,440px);height:var(--ag-h,min(680px,calc(100vh - 120px)));max-width:calc(100vw - 48px);max-height:calc(100vh - 110px);z-index:1001}
+        .ag-tr{position:absolute;z-index:3;touch-action:none} .ag-tr-x{left:0;top:18px;bottom:18px;width:7px;cursor:ew-resize} .ag-tr-y{top:0;left:18px;right:18px;height:7px;cursor:ns-resize}
+        .ag-tr-xy{left:0;top:0;width:18px;height:18px;cursor:nwse-resize} .ag-tr-xy::after{content:'';position:absolute;left:5px;top:5px;width:8px;height:8px;border-left:2px solid rgba(159,215,255,.45);border-top:2px solid rgba(159,215,255,.45);border-top-left-radius:3px}
+        .ag-tr:hover::before{content:'';position:absolute;inset:0;background:rgba(124,155,255,.25)} .ag-tr-xy:hover::before{border-top-left-radius:20px}
+        .ag-tt{height:10px;margin-bottom:-4px;display:grid;place-items:center;cursor:ns-resize;touch-action:none} .ag-tt span{width:38px;height:4px;border-radius:4px;background:rgba(159,215,255,.25)} .ag-tt:hover span{background:rgba(124,155,255,.7)}
+        @media (max-width:640px){.ag-panel{inset:0;width:auto;height:auto;bottom:0;right:0;max-width:none;max-height:none;border-radius:0!important}.ag-tr{display:none}}`}</style>
       <button className="flot-ag" onClick={() => setOpen(o => !o)} title="Asistent AB Homes"
         style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1000, width: 54, height: 54, borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center',
           background: 'linear-gradient(135deg,#2563EB,#7C3AED)', color: '#FFFFFF', boxShadow: '0 10px 30px rgba(37,99,235,0.45)', animation: open ? 'none' : 'agPulse 3s ease-in-out infinite' }}>
@@ -654,7 +684,10 @@ export default function Agent() {
       </button>
 
       {open && (
-        <div className="ag-panel" style={{ display: 'flex', flexDirection: 'column', borderRadius: 20, overflow: 'hidden', background: '#0A1322', border: '1px solid rgba(124,155,255,0.3)', boxShadow: '0 30px 80px rgba(0,0,0,0.55)' }}>
+        <div ref={panelRef} className="ag-panel" style={{ ...(dim ? { '--ag-w': dim.w + 'px', '--ag-h': dim.h + 'px' } as React.CSSProperties : {}), display: 'flex', flexDirection: 'column', borderRadius: 20, overflow: 'hidden', background: '#0A1322', border: '1px solid rgba(124,155,255,0.3)', boxShadow: '0 30px 80px rgba(0,0,0,0.55)' }}>
+          <div className="ag-tr ag-tr-x" data-agent-trage="x" onPointerDown={e => trageFereastra(e, 'x')} onDoubleClick={marimeInitiala} title="Trage ca să lărgești fereastra · dublu-clic = mărimea inițială" />
+          <div className="ag-tr ag-tr-y" data-agent-trage="y" onPointerDown={e => trageFereastra(e, 'y')} onDoubleClick={marimeInitiala} title="Trage ca să înalți fereastra · dublu-clic = mărimea inițială" />
+          <div className="ag-tr ag-tr-xy" data-agent-trage="xy" onPointerDown={e => trageFereastra(e, 'xy')} onDoubleClick={marimeInitiala} title="Trage ca să mărești fereastra · dublu-clic = mărimea inițială" />
           {/* antet */}
           <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, background: 'linear-gradient(135deg,rgba(37,99,235,0.2),rgba(124,58,237,0.2))', borderBottom: '1px solid rgba(124,155,255,0.2)' }}>
             <div style={{ width: 34, height: 34, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg,#38BDF8,#8B5CF6)' }}><Sparkles size={17} color="#fff" /></div>
@@ -746,6 +779,7 @@ export default function Agent() {
           {/* intrare */}
           {!jurnal && (
             <div style={{ borderTop: '1px solid rgba(124,155,255,0.15)' }}>
+            <div className="ag-tt" data-agent-trage-text onPointerDown={trageText} onDoubleClick={textInitial} title="Trage în sus ca să mărești câmpul de text · dublu-clic = înapoi automat"><span /></div>
             {mod === 'facturi' && fisiereFact.length > 0 && (
               <div data-facturi-atasate style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '8px 10px 0', overflowX: 'auto' }}>
                 {fisiereFact.map((f, k) => (
@@ -775,7 +809,7 @@ export default function Agent() {
               <textarea ref={inpRef} value={input} onChange={e => setInput(e.target.value)} rows={1} placeholder={mod === 'facturi' ? (fisiereFact.length ? 'ex. e la L99, plătită' : 'ex. ce am de plătit? / am plătit gazul la HD02') : atasate.length ? 'ex. creează rezervare, N32, 3–5 nov., 600 lei' : 'Întreabă sau cere ceva…'}
                 onPaste={e => { const f = Array.from(e.clipboardData?.files || []).filter(x => x.type.startsWith('image/') || (mod === 'facturi' && x.type === 'application/pdf')); if (f.length) { e.preventDefault(); adaugaImagini(f) } }}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); trimite() } }}
-                style={{ flex: 1, resize: 'none', maxHeight: 120, padding: '10px 12px', borderRadius: 12, border: '1px solid rgba(124,155,255,0.25)', background: 'rgba(14,27,48,0.8)', color: '#FFFFFF', fontSize: 13.5, fontFamily: 'inherit', outline: 'none', lineHeight: 1.4 }} />
+                style={{ flex: 1, resize: 'none', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 12, border: '1px solid rgba(124,155,255,0.25)', background: 'rgba(14,27,48,0.8)', color: '#FFFFFF', fontSize: 13.5, fontFamily: 'inherit', outline: 'none', lineHeight: 1.4 }} />
               <button onClick={voce} title="Dictează" style={{ ...btn(listening ? 'rgba(239,68,68,0.2)' : 'transparent', listening ? '#F87171' : 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)'), padding: 10 }}><Mic size={16} /></button>
               <button onClick={() => trimite()} disabled={loading || pregatesc || (!input.trim() && !atasate.length && !fisiereFact.length)} title="Trimite" style={{ ...btn('linear-gradient(135deg,#2563EB,#7C3AED)', '#FFFFFF', 'transparent'), padding: 10, opacity: loading || (!input.trim() && !atasate.length && !fisiereFact.length) ? 0.5 : 1 }}><Send size={16} /></button>
             </div>
