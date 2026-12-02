@@ -45,7 +45,7 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
   }, [activ, rezervareId])
 
   function alegeFirma(f: Firma) {
-    setCif(f.cif); setSerie(f.serii[0] || ''); setTva((f.tva.find(x => x.implicit) || f.tva[0])?.nume || ''); setEtapa('idle'); setMsg({})
+    setCif(f.cif); setSerie(f.serii[0] || ''); const t0 = f.tva.find(x => x.implicit) || f.tva[0]; setTva(t0 ? `${t0.nume}|${t0.procent}` : ''); setEtapa('idle'); setMsg({})
     try { localStorage.setItem(CHEIE_FIRMA, f.cif) } catch {}
   }
   const f = firme?.find(x => x.cif === cif)
@@ -91,12 +91,12 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
             </div>
             <div><span style={lbl}>Data proformei</span><input data-proforma-data type="date" value={data} onChange={e => { setData(e.target.value); setEtapa('idle') }} /></div>
             {f && f.serii.length > 1 && <div><span style={lbl}>Serie</span><select data-proforma-serie value={serie} onChange={e => setSerie(e.target.value)}>{f.serii.map(s => <option key={s} value={s}>{s}</option>)}</select></div>}
-            {f && f.tva.length > 0 && <div><span style={lbl}>TVA</span><select data-proforma-tva value={tva} onChange={e => setTva(e.target.value)}>{f.tva.map(t => <option key={t.nume} value={t.nume}>{t.nume}{t.nume !== `${t.procent}%` ? ` (${t.procent}%)` : ''}</option>)}</select></div>}
+            {f && f.tva.length > 0 && <div><span style={lbl}>TVA</span><select data-proforma-tva value={tva} onChange={e => setTva(e.target.value)}>{f.tva.map(t => <option key={`${t.nume}|${t.procent}`} value={`${t.nume}|${t.procent}`}>{t.nume} ({t.procent}%)</option>)}</select></div>}
           </div>
           {etapa === 'confirm' && f ? (
             <div className="rz-confirm" data-proforma-confirm>
               <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-                Emiți proforma <b>{serie}</b> pe <b>{f.nume}</b> pentru <b>{catreCine}</b>: <b>{sumaText}</b>, din {zz(data)}{tva ? `, TVA ${tva}` : ''}.
+                Emiți proforma <b>{serie}</b> pe <b>{f.nume}</b> pentru <b>{catreCine}</b>: <b>{sumaText}</b>, din {zz(data)}{tva ? `, TVA ${tva.replace('|', ' ')}%` : ''}.
                 <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)', marginTop: 4 }}>Proforma nu e factură fiscală: nu ajunge în SPV, iar factura o emiți după, ca de obicei.</div>
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
