@@ -62,7 +62,7 @@ Raspunde DOAR cu JSON valid, fara explicatii, fara markdown:
   "data_emitere": "YYYY-MM-DD sau null",
   "perioada": "descriere perioada",
   "nr_factura": "numarul facturii",
-  "tip_serviciu": "categoria",
+  "tip_serviciu": "categoria (ex. energie electrica / gaz natural; la E.ON DUO, cand factura are si energie si gaz: energie si gaz DUO)",
   "adresa_consum": "strada si numarul complet al locului de consum inclusiv nr apartament",
   "nr_apartament": "doar cifra apartamentului sau null",
   "cod_locatie_urbica": "codul locatie din factura Urbica (ex: is1c3zgu) sau null",
@@ -139,7 +139,12 @@ Campul "facturi_multiple" e relevant DOAR pentru Royal cu mai multe luni intr-un
     const textLower = ((parsed.furnizor || '') + ' ' + (parsed.tip_serviciu || '') + ' ' + (filename || '')).toLowerCase()
     let categorie = 'alta'
     let categorieLabel = 'Alta cheltuiala'
-    for (const [label, keywords] of Object.entries(FURNIZORI)) {
+    // E.ON DUO = energie + gaz pe aceeasi factura (inainte se recunostea doar una din ele)
+    // gazul se verifica inaintea energiei: furnizorul e „E.ON Energie România” si la gaz, deci „e.on energie” prindea si gazul
+    // (furnizorul e mereu „E.ON Energie România”, deci energia + gazul se cauta doar in tipul serviciului / numele fisierului)
+    const svc = ((parsed.tip_serviciu || '') + ' ' + (filename || '')).toLowerCase()
+    const eDuo = /e\.?on/.test(textLower) && (/\bduo\b/.test(textLower) || (/energie electric|electricitate|electricity|curent electric|kwh/.test(svc) && FURNIZORI['E.ON Gaz'].some(k => svc.includes(k))))
+    for (const [label, keywords] of eDuo ? [['E.ON DUO', ['']] as [string, string[]]] : Object.entries(FURNIZORI).sort(([x]) => x === 'E.ON Gaz' ? -1 : 0)) {
       if (keywords.some(k => textLower.includes(k))) {
         categorieLabel = label
         categorie = label.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z_]/g, '')

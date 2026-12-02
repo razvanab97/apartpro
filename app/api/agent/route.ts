@@ -168,7 +168,7 @@ const TOOLS = [
   fn('propune_factura_noua', 'PROPUNE salvarea unei facturi (atașată ca fișier sau dictată) la un apartament, ca plătită sau de plată (utilizatorul confirmă și poate corecta în card apartamentul, suma, scadența, starea). Dacă există deja plata lunii fără factură (ex. Internet / Chirie din Cheltuieli), factura se leagă de ea.', {
     fisier: N('numărul facturii atașate (#1, #2…) din lista „FACTURI ATAȘATE” (opțional dacă e dictată)'), luna: N('la Royal cu mai multe luni într-o captură: indexul lunii din facturi_multiple, de la 1 (opțional)'),
     apartament: S('cod / nume apartament — din mesajul utilizatorului (are prioritate), altfel lasă gol și se folosește potrivirea automată'),
-    categorie: S('asociatie | eon_curent | eon_gaz | internet | salubris | chirie | alte — doar dacă utilizatorul o spune sau e clar greșită (implicit din factură)'),
+    categorie: S('asociatie | eon_curent | eon_gaz | eon_duo (E.ON DUO = energie + gaz pe aceeași factură) | internet | salubris | chirie | alte — doar dacă utilizatorul o spune sau e clar greșită (implicit din factură)'),
     furnizor: S('opțional'), valoare: N('suma de plată, doar dacă utilizatorul o corectează sau factura e dictată'), scadenta: S('YYYY-MM-DD, doar dacă utilizatorul o spune / factura e dictată'),
     nr_factura: S('opțional'), perioada: S('opțional, ex. „Octombrie 2026”'),
     platita: { type: 'boolean', description: 'true dacă utilizatorul spune că e plătită / achitată; false = de plată (implicit)' }, data_plata: S('YYYY-MM-DD, dacă e plătită (implicit azi)'),

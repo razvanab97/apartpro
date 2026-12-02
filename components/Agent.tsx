@@ -11,7 +11,7 @@ import { textMultumireImplicit, VARIANTE_MULTUMIRE, alegeVariantaMultumire, MSG_
 import { majuscule } from '@/lib/actIdentitate'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
-import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
+import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, ETICHETA_DUO, colSalvare, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
 import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet, Clock } from 'lucide-react'
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
@@ -103,10 +103,14 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
       const d = await cautaDubluri({ nr: p.nr_factura, valoare, apartament_id: p.apartament_id, scadenta: p.scadenta })
       if (d.length) throw Object.assign(new Error(`Factura există deja în sistem: ${descrieDublura(d[0])}${d.length > 1 ? ` (+${d.length - 1})` : ''}. Dacă e totuși alta, apasă „Confirmă oricum”.`), { blocat: true })
     }
-    const rand = { valoare, data: p.scadenta, status: p.platita ? 'validat' : 'nevalidat', data_plata: p.platita ? (p.data_plata || aziRo()) : null, descriere: p.descriere, nota: p.nota, fisier_url: p.fisier_url || null }
+    // E.ON DUO se salveaza la E.ON Energie, cu „E.ON DUO” in descriere; schimbata in card din/spre DUO -> eticheta urmeaza alegerea
+    const col = colSalvare(p.categorie), restDesc = String(p.descriere || '').split(' — ').slice(1).join(' — ')
+    const descriere = p.categorie === 'eon_duo' ? `${ETICHETA_DUO} — ${restDesc || 'E.ON Energie România'}`.slice(0, 200)
+      : /^E\.ON DUO/i.test(String(p.descriere || '')) ? `${ETICHETA_CATEGORIE[p.categorie] || p.categorie} — ${restDesc}`.slice(0, 200) : p.descriere
+    const rand = { valoare, data: p.scadenta, status: p.platita ? 'validat' : 'nevalidat', data_plata: p.platita ? (p.data_plata || aziRo()) : null, descriere, nota: p.nota, fisier_url: p.fisier_url || null }
     // plata lunii deja existenta fara factura (Internet / Chirie / Salubris puse automat in Cheltuieli) -> factura se leaga de ea
     const luna = String(p.scadenta).slice(0, 7), ultima = new Date(Number(luna.slice(0, 4)), Number(luna.slice(5, 7)), 0).getDate()
-    const { data: ex } = await supabase.from('cheltuieli').select('id,valoare,data,status,data_plata,descriere,nota,fisier_url').eq('apartament_id', p.apartament_id).eq('categorie', p.categorie)
+    const { data: ex } = await supabase.from('cheltuieli').select('id,valoare,data,status,data_plata,descriere,nota,fisier_url').eq('apartament_id', p.apartament_id).eq('categorie', col)
       .is('fisier_url', null).not('status', 'in', '(validat,platit)').gte('data', `${luna}-01`).lte('data', `${luna}-${ultima}`).order('data').limit(1)
     const apt = (await incarcaApts()).find(a => a.id === p.apartament_id)
     const et = `${ETICHETA_CATEGORIE[p.categorie] || p.categorie} ${lei(valoare)} lei → ${apt?.nota || apt?.nume || ''}, ${p.platita ? 'plătită' : `de plată, scadența ${ziScurt(p.scadenta)}`}`
@@ -116,7 +120,7 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
       if (error) throw new Error(error.message)
       return { text: `factură salvată și legată de plata existentă din Cheltuieli (${e0.descriere || ''} ${lei(Number(e0.valoare))} lei): ${et}`, undo: { tip: 'factura_legata', id: e0.id, prev } }
     }
-    const { data, error } = await supabase.from('cheltuieli').insert({ ...rand, apartament_id: p.apartament_id, categorie: p.categorie, suportat_de: 'administrator', tva: 0 }).select('id').single()
+    const { data, error } = await supabase.from('cheltuieli').insert({ ...rand, apartament_id: p.apartament_id, categorie: col, suportat_de: 'administrator', tva: 0 }).select('id').single()
     if (error) throw new Error(error.message)
     return { text: `factură salvată în Cheltuieli: ${et}`, undo: { tip: 'factura_noua', id: data.id } }
   }
@@ -544,7 +548,7 @@ export default function Agent() {
         <option value="">— alege —</option>
         {aptsFact.map(a => <option key={a.id} value={a.id}>{a.nota ? a.nota + ' · ' : ''}{a.nume}{a.status && a.status !== 'activ' ? ' (inactiv)' : ''}</option>)}
       </select>)}
-      {rand('Categorie', <select data-factura-cat value={p.categorie} onChange={e => set({ categorie: e.target.value })} style={inp}>{CATEGORII_FACTURA.map(k => <option key={k} value={k}>{ETICHETA_CATEGORIE[k]}</option>)}</select>)}
+      {rand('Categorie', <select data-factura-cat value={p.categorie} onChange={e => set({ categorie: e.target.value })} style={inp}>{CATEGORII_FACTURA.map(k => <option key={k} value={k}>{k === 'eon_duo' ? ETICHETA_DUO : ETICHETA_CATEGORIE[k]}</option>)}</select>)}
       {rand('Sumă (lei)', <input data-factura-suma inputMode="decimal" value={String(p.valoare ?? '')} onChange={e => set({ valoare: e.target.value })} style={inp} />)}
       {rand('Scadența', <input data-factura-scadenta type="date" value={p.scadenta || ''} onChange={e => set({ scadenta: e.target.value })} style={inp} />)}
       {rand('Stare', <div style={{ display: 'flex', gap: 4 }}>

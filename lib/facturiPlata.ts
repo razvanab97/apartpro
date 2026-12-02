@@ -13,7 +13,11 @@ export const ETICHETA_CATEGORIE: Record<string, string> = {
   salariati: 'Salariați', tva_intracomunitar: 'TVA intracomunitar', impozit_profit: 'Impozit pe profit', taxa_proprietati: 'Taxă pe proprietăți',
 }
 // categoriile in care o factura noua poate fi pusa (coloanele din Cheltuieli + „alte”)
-export const CATEGORII_FACTURA = ['asociatie', 'eon_curent', 'eon_gaz', 'internet', 'salubris', 'chirie', 'alte'] as const
+export const CATEGORII_FACTURA = ['asociatie', 'eon_curent', 'eon_gaz', 'eon_duo', 'internet', 'salubris', 'chirie', 'alte'] as const
+// E.ON DUO = energie + gaz pe aceeasi factura (cerut direct). In Cheltuieli nu are coloana proprie: se salveaza la
+// E.ON Energie, ca facturile DUO din /facturi, iar descrierea incepe cu „E.ON DUO” ca sa se vada ce e
+export const ETICHETA_DUO = 'E.ON DUO (energie + gaz)'
+export const colSalvare = (cat: string) => cat === 'eon_duo' ? 'eon_curent' : cat
 
 export const ePlatita = (status: any) => status === 'validat' || status === 'platit'
 export const scadentaRand = (r: { data?: string | null; data_scadenta?: string | null }) => String(r.data_scadenta || r.data || '').slice(0, 10)
@@ -30,7 +34,7 @@ export const nrDinNota = (nota?: string | null) => { const m = /Factur[aă]\s+([
 
 // categoria de furnizor din /api/facturi-extract -> coloana din Cheltuieli (aceeasi regula ca saveToSupabase din /facturi)
 const COL_DIN_FURNIZOR: Record<string, string> = {
-  'e.on gaz': 'eon_gaz', eon_gaz: 'eon_gaz', 'e.on curent': 'eon_curent', 'e.on duo': 'eon_curent', eon_curent: 'eon_curent', eon_duo: 'eon_curent',
+  'e.on gaz': 'eon_gaz', eon_gaz: 'eon_gaz', 'e.on curent': 'eon_curent', 'e.on duo': 'eon_duo', eon_curent: 'eon_curent', eon_duo: 'eon_duo',
   urbica: 'asociatie', asociatie: 'asociatie', termoservice: 'asociatie', royal: 'asociatie', salubris: 'salubris', internet: 'internet',
 }
 export function colDinFactura(categorieLabel?: string | null, categorie?: string | null): string {
