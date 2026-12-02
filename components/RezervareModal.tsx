@@ -72,7 +72,11 @@ const TON_DECONT: Record<string, string> = { nedecontat: 'gray', inclus: 'amber'
 import { JUDETE } from '@/lib/judete'
 export { JUDETE }
 // pj = factura pe firma (cerut direct: „factură pe PJ - adăugăm CUI și primim toată informația”), datele din ANAF
-export type ClientFactura = { tara: string; judet: string; localitate: string; adresa: string; pj?: boolean; cui?: string; firma?: string; regCom?: string; platitorTva?: boolean }
+export type ClientFactura = { tara: string; judet: string; localitate: string; adresa: string; pj?: boolean; cui?: string; firma?: string; regCom?: string; platitorTva?: boolean
+  // umbrela = rezervarea e pe firma (plătitorul, factura), dar oaspetele principal e altă persoană, cu numărul ei (cerut direct:
+  // „să avem umbrela ca firmă, dar rezervarea să aibă ca oaspete principal o altă persoană cu număr de contact”) - numele și
+  // telefonul rezervării devin ale oaspetelui (WhatsApp, fișa de cazare, datele de acces merg la el), firma rămâne aici
+  umbrela?: boolean; telefonFirma?: string }
 export const CLIENT_GOL: ClientFactura = { tara: 'Romania', judet: '', localitate: '', adresa: '', pj: false, cui: '', firma: '', regCom: '', platitorTva: false }
 export const aziRo = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 export const CHEIE_DATA_EMITERE = 'factura_rh_ultima_data_aleasa'
@@ -235,6 +239,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   const [storno, setStorno] = useState<{ etapa: 'idle' | 'confirm' | 'trimit'; eroare?: string; info?: string; link?: string | null }>({ etapa: 'idle' })
   const [stornari, setStornari] = useState<any[]>([])
   const [clientFact, setClientFact] = useState<ClientFactura>(CLIENT_GOL)
+  const [umbrelaForm, setUmbrelaForm] = useState<{ nume: string; tel: string; eroare?: string } | null>(null)
   const [firmaStare, setFirmaStare] = useState<{ incarc?: boolean; eroare?: string; avert?: string }>({})
   const [altaTara, setAltaTara] = useState(false)   // tara scrisa de mana (nu e in lista)
   // datele de facturare ale clientului se salveaza la rezervare odata cu restul (cerut direct: „dacă am setat deja
@@ -276,7 +281,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
       setSumaFact(''); setSumaFactSalvata('')
       setShowIncasat(Number(editing?.suma_incasata) > 0 && Number(editing?.suma_incasata) !== Number(editing?.valoare_bruta))
       setFactura({ etapa: 'idle' })
-      setClientFact(CLIENT_GOL); setClientSalvat(JSON.stringify(CLIENT_GOL)); setAltaTara(false); setFirmaStare({}); setDataEmitere(aziRo())
+      setClientFact(CLIENT_GOL); setClientSalvat(JSON.stringify(CLIENT_GOL)); setAltaTara(false); setFirmaStare({}); setDataEmitere(aziRo()); setUmbrelaForm(null)
       setAuto({ stare: 'idle' })
       setTab('rezervare'); pretBaza.current = 0
     }
@@ -602,6 +607,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               <h2 style={{ fontSize: 20, fontWeight: 700, color: C.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
                 {editing.nume_client || 'Client nou'}
               </h2>
+              {clientFact.umbrela && clientFact.firma && <span data-umbrela-pill className="rz-pill" title="Rezervare pe firmă — oaspetele principal e cel de mai sus" style={{ ...pill(TONE.blue), maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>🏢 {clientFact.firma}</span>}
               <span className="rz-pill" style={{ ...pill({ c: platforma(editing.canal).t, bg: `${platforma(editing.canal).c}26`, b: `${platforma(editing.canal).c}80` }), display: 'inline-flex', alignItems: 'center', gap: 5 }}><InsignaPlatforma k={editing.canal} size={15} />{CANALE_LABEL[editing.canal] || editing.canal}</span>
               {editing.cod_rezervare_platforma && <span className="rz-pill rz-mono" style={pill(TONE.amber)}># {editing.cod_rezervare_platforma}</span>}
             </div>
@@ -694,11 +700,52 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               {!editing.id && <div style={{ marginTop: 10 }}><AvertismentNealocate checkin={editing.data_checkin} checkout={editing.data_checkout} compact/></div>}
             </Group>
 
-            <Group title="Oaspete">
+            <Group title={clientFact.umbrela ? 'Oaspete principal · rezervare pe firmă' : 'Oaspete'}>
+              {clientFact.umbrela ? (
+                <div data-umbrela style={{ marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid rgba(96,165,250,0.35)', background: 'rgba(96,165,250,0.06)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: C.text }}>🏢 Firma (plătitor · factură)</span>
+                    <button type="button" data-umbrela-scoate className="rz-link" style={{ margin: '0 0 0 auto', fontSize: 11.5 }} onClick={() => setClient({ umbrela: false, pj: false })}>Scoate firma</button>
+                  </div>
+                  <div className="rz-grid rz-2">
+                    <div><Label>Denumire firmă</Label><input data-umbrela-firma value={clientFact.firma || ''} onChange={e => setClient({ firma: e.target.value })} placeholder="ex. FIRMA SRL" /></div>
+                    <div><Label>Telefon firmă</Label><input data-umbrela-tel type="tel" value={clientFact.telefonFirma || ''} onChange={e => setClient({ telefonFirma: e.target.value })} placeholder="contact firmă (opțional)" /></div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}><Label>CUI (opțional)</Label><input value={clientFact.cui || ''} placeholder="ex. RO24837298" onChange={e => setClient({ cui: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (String(clientFact.cui || '').trim()) void cautaFirma() } }} /></div>
+                    <button type="button" className="rz-btn" onClick={() => void cautaFirma()} disabled={firmaStare.incarc || !String(clientFact.cui || '').trim()} style={{ padding: '10px 14px' }}>{firmaStare.incarc ? <><Loader2 size={13} className="rz-spin" /> Caut…</> : 'Caută la ANAF'}</button>
+                  </div>
+                  {firmaStare.eroare && <div style={{ fontSize: 11.5, color: C.red }}>{firmaStare.eroare}</div>}
+                  {firmaStare.avert && <div style={{ fontSize: 11.5, color: C.amber }}>{firmaStare.avert}</div>}
+                  <div style={{ fontSize: 11, color: C.faint }}>Mai jos e oaspetele principal: lui îi merg mesajele WhatsApp, fișa de cazare și datele de acces. Factura se face pe firmă.</div>
+                </div>
+              ) : umbrelaForm ? (
+                <div data-umbrela-form style={{ marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid rgba(96,165,250,0.35)', background: 'rgba(96,165,250,0.06)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: 12.5, color: C.text2 }}><b style={{ color: C.text }}>{editing.nume_client || 'Firma'}</b> rămâne firma (plătitorul, factura). Cine e oaspetele principal?</div>
+                  <div className="rz-grid rz-2">
+                    <div><Label>Oaspete principal *</Label><input data-umbrela-nume autoFocus value={umbrelaForm.nume} onChange={e => setUmbrelaForm(f => f && { ...f, nume: e.target.value, eroare: undefined })} placeholder="Prenume Nume" /></div>
+                    <div><Label>Telefon oaspete</Label><input data-umbrela-telefon type="tel" value={umbrelaForm.tel} onChange={e => setUmbrelaForm(f => f && { ...f, tel: e.target.value })} placeholder="+40 7xx xxx xxx" /></div>
+                  </div>
+                  {umbrelaForm.eroare && <div style={{ fontSize: 11.5, color: C.red }}>{umbrelaForm.eroare}</div>}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" data-umbrela-aplica className="rz-btn" onClick={() => {
+                      const nume = umbrelaForm.nume.trim()
+                      if (!nume) { setUmbrelaForm(f => f && { ...f, eroare: 'Scrie numele oaspetelui principal' }); return }
+                      setFirmaStare({})
+                      setClient({ umbrela: true, pj: true, tara: clientFact.tara || 'Romania', firma: String(clientFact.firma || '').trim() || String(editing.nume_client || '').trim(), telefonFirma: String(clientFact.telefonFirma || '').trim() || String(editing.telefon_client || '').trim() })
+                      set({ nume_client: nume, telefon_client: umbrelaForm.tel.trim() || null })
+                      setUmbrelaForm(null)
+                    }} style={{ padding: '8px 14px' }}>✓ Aplică</button>
+                    <button type="button" className="rz-btn" onClick={() => setUmbrelaForm(null)} style={{ padding: '8px 14px' }}>Renunță</button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" data-umbrela-btn className="rz-link" onClick={() => setUmbrelaForm({ nume: '', tel: '' })} style={{ margin: '0 0 10px', fontSize: 12 }}>🏢 Pe firmă, cu alt oaspete principal…</button>
+              )}
               <div className="rz-grid rz-2">
-                <div><Label>Nume client *</Label><input value={editing.nume_client || ''} onChange={e => set({ nume_client: e.target.value })} placeholder="Prenume Nume" /></div>
+                <div><Label>{clientFact.umbrela ? 'Oaspete principal *' : 'Nume client *'}</Label><input value={editing.nume_client || ''} onChange={e => set({ nume_client: e.target.value })} placeholder="Prenume Nume" /></div>
                 <div>
-                  <Label right={telWa ? <button type="button" className="rz-link" style={{ margin: 0, fontSize: 11.5 }} onClick={() => setTab('whatsapp')}>Mesaje WhatsApp →</button> : undefined}>Telefon</Label>
+                  <Label right={telWa ? <button type="button" className="rz-link" style={{ margin: 0, fontSize: 11.5 }} onClick={() => setTab('whatsapp')}>Mesaje WhatsApp →</button> : undefined}>{clientFact.umbrela ? 'Telefon oaspete' : 'Telefon'}</Label>
                   {/* buton WhatsApp langa numar (cerut direct: „să avem buton de WhatsApp pentru numărul de telefon”) - deschide chatul */}
                   <div style={{ display: 'flex', gap: 6 }}>
                     <input data-telefon-client type="tel" value={editing.telefon_client || ''} onChange={e => set({ telefon_client: e.target.value })} placeholder="+40 7xx xxx xxx" style={{ flex: 1, minWidth: 0 }} />
