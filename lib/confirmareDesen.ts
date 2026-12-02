@@ -12,6 +12,7 @@ export const T = {
     dela: 'de la ', panala: 'până la ', oaspeti: (n: number) => n === 1 ? '1 oaspete' : `${n} oaspeți`, nopti: (n: number) => n === 0 ? 'rezervare de zi' : n === 1 ? '1 noapte' : `${n} nopți`,
     total: 'TOTAL SEJUR', avans: 'AVANS PLĂTIT', achitat: 'ACHITAT', rest: 'REST DE PLATĂ', integral: 'ACHITAT INTEGRAL',
     avansDe: 'AVANS DE PLĂTIT', panaScurt: 'PÂNĂ LA', panaLung: 'PÂNĂ LA DATA DE', avansDeText: 'Avans de plătit', panaText: 'până la',
+    reducere: 'REDUCERE', inLoc: 'în loc de', discountText: 'reducere',
     wa: 'Detalii pentru acces: le veți primi pe WhatsApp în ziua sosirii.', wa2: 'Check-in independent: cheia vă așteaptă la locație, într-un locker.', nr: 'NR. REZERVARE', motto: 'Sejurul dumneavoastră, pregătit cu grijă.',
     luni: ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'],
     zile: ['duminică', 'luni', 'marți', 'miercuri', 'joi', 'vineri', 'sâmbătă'],
@@ -22,6 +23,7 @@ export const T = {
     dela: 'from ', panala: 'until ', oaspeti: (n: number) => n === 1 ? '1 guest' : `${n} guests`, nopti: (n: number) => n === 0 ? 'day use' : n === 1 ? '1 night' : `${n} nights`,
     total: 'TOTAL STAY', avans: 'DEPOSIT PAID', achitat: 'PAID', rest: 'BALANCE DUE', integral: 'PAID IN FULL',
     avansDe: 'DEPOSIT DUE', panaScurt: 'BY', panaLung: 'PAYMENT DUE BY', avansDeText: 'Deposit due', panaText: 'by',
+    reducere: 'DISCOUNT', inLoc: 'instead of', discountText: 'discount',
     wa: 'Access details: you will receive them on WhatsApp on the day of arrival.', wa2: 'Self check-in: the key will be waiting for you on site, in a locker.', nr: 'BOOKING NO.', motto: 'Your stay, thoughtfully curated.',
     luni: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     zile: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
@@ -84,6 +86,9 @@ export type DateConfirmare = {
   avansDePlata?: number; avansTermen?: string | null
   // suma totala in moneda rezervarii, scrisa mic sub „Total sejur” cand confirmarea e afisata in alta moneda (ex. „4.805 RON”)
   totalBaza?: string | null
+  // discount (Update 339, cerut direct: „zonă de discount, să setăm x % și să apară în confirmare în zona prețului”):
+  // procentul + prețul dinainte de reducere (in moneda afisata); `total` e deja prețul cu reducere
+  discount?: number; totalInitial?: number | null
 }
 export const ziLunaScurt = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : ''
 export const ziLunaAn = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : ''
@@ -265,10 +270,24 @@ export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLIm
   const deP = integral ? 0 : Math.max(0, Math.min(Number(d.avansDePlata) || 0, rest || Number(d.avansDePlata) || 0))
   // rest de plata ramas DUPA avansul de platit (ca Total = avans de platit + rest de plata, nu sa para ca se aduna peste total)
   const restAfisat = Math.max(0, Math.round((rest - deP) * 100) / 100)
-  ctx.fillStyle = '#C7CAD6'; ctx.font = LX(400, 15); spatiat(ctx, L.total, 603, 988, 3.2)
+  const disc = Number(d.discount) > 0 && Number(d.totalInitial) > total ? Number(d.discount) : 0
+  ctx.fillStyle = '#C7CAD6'; ctx.font = LX(400, 15); spatiat(ctx, L.total, 603, disc ? 981 : 988, 3.2)
   const tg = ctx.createLinearGradient(820, 960, 995, 1000); tg.addColorStop(0, '#E8CCFF'); tg.addColorStop(1, '#C794F6')
   ctx.textAlign = 'right'; ctx.fillStyle = tg; ctx.font = LX(500, 37); ctx.fillText(fmtBani(total, d.moneda), 995, 994); ctx.textAlign = 'left'
-  if (d.totalBaza) { ctx.fillStyle = '#9EA3B8'; ctx.font = LX(400, 13); ctx.fillText(d.totalBaza, 603, 1007) }
+  if (disc) {
+    // prețul vechi tăiat + pastila „-10%” sub eticheta „Total sejur”; suma în moneda rezervării trece sub preț, la dreapta
+    const vechi = fmtBani(Number(d.totalInitial), d.moneda)
+    ctx.fillStyle = '#AEB2C6'; ctx.font = LX(400, 19); ctx.fillText(vechi, 603, 1007)
+    const wv = ctx.measureText(vechi).width
+    ctx.save(); ctx.strokeStyle = 'rgba(243,166,224,0.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(601, 1000); ctx.lineTo(605 + wv, 1000); ctx.stroke(); ctx.restore()
+    const et = `-${disc.toLocaleString('ro-RO', { maximumFractionDigits: 1 })}%`
+    ctx.font = LX(600, 16); const we = ctx.measureText(et).width, bx = 603 + wv + 12, bw = we + 20
+    ctx.save(); ctx.shadowColor = 'rgba(243,166,224,0.55)'; ctx.shadowBlur = 10
+    const bg = ctx.createLinearGradient(bx, 0, bx + bw, 0); bg.addColorStop(0, '#F3A6E0'); bg.addColorStop(1, '#C794F6')
+    ctx.fillStyle = bg; rr(ctx, bx, 989, bw, 23, 11.5); ctx.fill(); ctx.restore()
+    ctx.fillStyle = '#2A1240'; ctx.fillText(et, bx + 10, 1006.5)
+    if (d.totalBaza) { ctx.textAlign = 'right'; ctx.fillStyle = '#9EA3B8'; ctx.font = LX(400, 13); ctx.fillText(d.totalBaza, 995, 1009); ctx.textAlign = 'left' }
+  } else if (d.totalBaza) { ctx.fillStyle = '#9EA3B8'; ctx.font = LX(400, 13); ctx.fillText(d.totalBaza, 603, 1007) }
   const randuri: { l: string; v: string; c: string; cl: string }[] = []
   if (achitat > 0) randuri.push({ l: integral ? L.achitat : L.avans, v: fmtBani(achitat, d.moneda), c: '#D7D9E3', cl: '#C7CAD6' })
   // termenul avansului (Update 313, cerut direct: „să scrie pe poză avans de plată până la data de, cea setată”): pe rând separat,

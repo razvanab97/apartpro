@@ -52,7 +52,7 @@ function textConfirmare(d: DateConfirmare) {
     `📅 ${L.checkout}: ${data(d.co)} · ${L.panala}${d.oraCo}`,
     `👥 ${L.oaspeti(d.oaspeti)} · ${L.nopti(d.ci === d.co ? 0 : noptiIntre(d.ci, d.co))}`,
     // fara pret -> fara randurile de plata (ca pe poza)
-    ...(total > 0 ? [`💳 ${L.total.charAt(0) + L.total.slice(1).toLowerCase()}: ${fmtBani(total, d.moneda)}${d.totalBaza ? ` (${d.totalBaza})` : ''} · ${plata}`] : []),
+    ...(total > 0 ? [`💳 ${L.total.charAt(0) + L.total.slice(1).toLowerCase()}: ${fmtBani(total, d.moneda)}${d.totalBaza ? ` (${d.totalBaza})` : ''}${d.discount && d.totalInitial && d.totalInitial > total ? ` — ${L.discountText} ${d.discount.toLocaleString('ro-RO', { maximumFractionDigits: 1 })}%, ${L.inLoc} ${fmtBani(d.totalInitial, d.moneda)}` : ''} · ${plata}`] : []),
     ...(total > 0 && deP > 0 ? [`⏳ ${L.avansDeText}: ${fmtBani(deP, d.moneda)}${termenLung ? ` ${L.panaText} ${termenLung}` : ''}`] : []),
     '', `💬 ${L.wa}`, `🔑 ${L.wa2}`, '', SITE,
   ].join('\n')
@@ -136,6 +136,11 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   const [oraCo, setOraCo] = useState(oreRezervare(rezervare)?.pana || '11:00')
   const [oaspeti, setOaspeti] = useState(String(Number(rezervare.nr_persoane) || 1))
   const [total, setTotal] = useState(String(totalImplicit || ''))
+  // discount % (Update 339): se aplica pe „Total sejur” (prețul dinainte de reducere); pe confirmare apare prețul vechi tăiat
+  // + „-x%”, iar totalul / restul de plată se calculează din prețul cu reducere. Doar pe confirmare - rezervarea nu se schimbă.
+  const [discount, setDiscount] = useState('')
+  const pDisc = Math.min(99, Math.max(0, nr(discount)))
+  const totalCuDisc = pDisc > 0 ? Math.round(nr(total) * (1 - pDisc / 100) * 100) / 100 : nr(total)
   const [achitat, setAchitat] = useState(String(im0.achitatImplicit))
   // avans de plata (cerut direct: „când avem avans de plată, să apară și aici informația”): implicit ce mai lipseste din
   // „Avans de încasat” al rezervarii, cu termenul ei; se poate schimba / goli aici
@@ -177,11 +182,12 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
     ci: rezervare.data_checkin, co: rezervare.data_checkout, oraCi, oraCo, oaspeti: Math.max(1, Number(oaspeti) || 1),
     ...(() => {
       const f = factor || 1, afis = factor ? monedaAfis : monedaBaza, conv = (x: number) => Math.round(x * f * 100) / 100
-      return { total: conv(nr(total)), achitat: conv(nr(achitat)), avansDePlata: conv(nr(avansDe)), moneda: afis,
-        totalBaza: afis !== monedaBaza && arataBaza ? fmtBani(nr(total), monedaBaza) : null }
+      return { total: conv(totalCuDisc), achitat: conv(nr(achitat)), avansDePlata: conv(nr(avansDe)), moneda: afis,
+        totalBaza: afis !== monedaBaza && arataBaza ? fmtBani(totalCuDisc, monedaBaza) : null,
+        discount: pDisc > 0 && nr(total) > 0 ? pDisc : 0, totalInitial: pDisc > 0 && nr(total) > 0 ? conv(nr(total)) : null }
     })(),
     avansTermen: nr(avansDe) > 0 ? (avansTermen || null) : null,
-  }), [limba, prenume, rezervare, apt, oraCi, oraCo, oaspeti, total, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
+  }), [limba, prenume, rezervare, apt, oraCi, oraCo, oaspeti, total, totalCuDisc, pDisc, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
 
   useEffect(() => { let v = true; incarcaFonturi().then(() => v && setGata(true)); return () => { v = false } }, [])
   useEffect(() => {
@@ -288,12 +294,19 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
             {et(`Total sejur (${monedaBaza})`, <input data-camp="total" inputMode="decimal" value={total} onChange={e => setTotal(e.target.value)} style={camp} />, '#E8CCFF')}
             {et(`Plătit / avans (${monedaBaza})`, <input data-camp="achitat" inputMode="decimal" value={achitat} onChange={e => setAchitat(e.target.value)} style={camp} />, '#E8CCFF')}
           </div>
+          <div data-discount style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
+            {et('Discount (%)', <input data-camp="discount" inputMode="decimal" placeholder="gol = fără reducere" value={discount} onChange={e => setDiscount(e.target.value)} style={camp} />, '#F3A6E0')}
+            <div data-discount-info style={{ fontSize: 11.5, paddingBottom: 9, color: pDisc > 0 && nr(total) > 0 ? '#F3A6E0' : 'rgba(159,215,255,0.45)' }}>
+              {pDisc > 0 && nr(total) > 0 ? <>Total cu reducere: <b style={{ color: '#FFFFFF' }}>{fmtBani(totalCuDisc, monedaBaza)}</b> <span style={{ whiteSpace: 'nowrap' }}>(−{fmtBani(Math.round((nr(total) - totalCuDisc) * 100) / 100, monedaBaza)})</span></>
+                : pDisc > 0 ? 'Completează „Total sejur”' : 'Se aplică pe „Total sejur”'}
+            </div>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             {et(`Avans de plătit (${monedaBaza})`, <input data-camp="avans-de-platit" inputMode="decimal" placeholder="gol = fără rând" value={avansDe} onChange={e => setAvansDe(e.target.value)} style={camp} />, '#F3A6E0')}
             {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => setAvansTermen(e.target.value)} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
           </div>
-          <div data-plata-info style={{ fontSize: 11.5, color: !(nr(total) > 0) ? 'rgba(159,215,255,0.6)' : nr(total) > 0 && nr(achitat) >= nr(total) ? '#5EEAD4' : '#E8CCFF' }}>
-            {!(nr(total) > 0) ? 'Fără preț — secțiunea de plată nu apare pe confirmare' : nr(total) > 0 && nr(achitat) >= nr(total) ? '✓ Pe confirmare: „Achitat integral”' : `Rest de plată pe confirmare: ${fmtBani(Math.max(0, Math.round((Math.max(0, d.total - d.achitat) - Math.max(0, Number(d.avansDePlata) || 0)) * 100) / 100), d.moneda)}${nr(achitat) > 0 ? '' : ' (fără rândul „Avans plătit”)'}${d.avansDePlata && d.avansDePlata > 0 ? ` · avans de plătit ${fmtBani(d.avansDePlata, d.moneda)}${d.avansTermen ? ` până la ${ziLunaAn(d.avansTermen)}` : ''}` : ''}`}
+          <div data-plata-info style={{ fontSize: 11.5, color: !(nr(total) > 0) ? 'rgba(159,215,255,0.6)' : nr(total) > 0 && nr(achitat) >= totalCuDisc ? '#5EEAD4' : '#E8CCFF' }}>
+            {!(nr(total) > 0) ? 'Fără preț — secțiunea de plată nu apare pe confirmare' : nr(total) > 0 && nr(achitat) >= totalCuDisc ? '✓ Pe confirmare: „Achitat integral”' : `Rest de plată pe confirmare: ${fmtBani(Math.max(0, Math.round((Math.max(0, d.total - d.achitat) - Math.max(0, Number(d.avansDePlata) || 0)) * 100) / 100), d.moneda)}${nr(achitat) > 0 ? '' : ' (fără rândul „Avans plătit”)'}${d.avansDePlata && d.avansDePlata > 0 ? ` · avans de plătit ${fmtBani(d.avansDePlata, d.moneda)}${d.avansTermen ? ` până la ${ziLunaAn(d.avansTermen)}` : ''}` : ''}`}
           </div>
 
           <div data-moneda-confirmare style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
