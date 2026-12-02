@@ -1,5 +1,6 @@
 import { supabase, corecteazaTelefon } from '@/lib/supabase'
 import { cuComisionImplicit } from '@/lib/comisionPlatforma'
+import { mutataManual } from '@/lib/mutareManuala'
 
 export type SyncResult = {
   total: number
@@ -394,7 +395,11 @@ export async function processOneBooking(b: any, aptByNota: Record<string,string>
       const notaDe = (id: string) => (apts||[]).find((a:any)=>a.id===id)?.nota || null
       const activaViitoare = statusNou !== 'anulata' && (checkout || existing[0].data_checkout) >= aziISO()
       let mutata = false
-      if (aptId && existing[0].apartament_id !== aptId && foundById && activaViitoare) {
+      // mutată de noi în apartpro (Update 342) -> rămâne unde am pus-o, nu o mută înapoi și nu o semnalează
+      const manual = !!aptId && existing[0].apartament_id !== aptId && await mutataManual(existing[0].id, existing[0].apartament_id)
+      if (manual) {
+        res.logs.push({ type:'info', msg: `📌 ${numeClient} (${checkin}) — mutată de tine pe ${notaDe(existing[0].apartament_id)||'?'} (în 5starDesk e pe ${notaDe(aptId)||'alt apartament'}) — rămâne unde ai mutat-o` })
+      } else if (aptId && existing[0].apartament_id !== aptId && foundById && activaViitoare) {
         const { data: ov, error: ovErr } = await supabase.from('rezervari').select('id,nume_client')
           .eq('apartament_id', aptId).neq('id', existing[0].id).neq('status_rezervare', 'anulata')
           .lt('data_checkin', checkout || existing[0].data_checkout).gt('data_checkout', checkin || existing[0].data_checkin).limit(5)
@@ -405,7 +410,7 @@ export async function processOneBooking(b: any, aptByNota: Record<string,string>
           res.logs.push({ type:'ok', msg: `↪ ${numeClient} (${checkin}) — mutată ${notaDe(existing[0].apartament_id)||'?'} → ${notaDe(aptId)}, ca în 5starDesk` })
         }
       }
-      if (mutata) {
+      if (mutata || manual) {
         // deja tratat mai sus
       } else if (!aptId && foundById && statusNou !== 'anulata' && existing[0].camera_semnalata === 'ALOCAT_MANUAL') {
         // nealocata in 5starDesk, dar alocata de tine in aplicatie (Calendar → Nealocate) -> ramane unde ai pus-o
