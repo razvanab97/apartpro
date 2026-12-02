@@ -69,14 +69,21 @@ export function CelulaPret({ p, mobil, stanga = 0 }: { p?: PretZi; mobil: boolea
 const CHIPS = [-15, -10, -5, 5, 10, 15]
 
 // panoul de jos (merge și pe telefon): alegi zilele, scrii prețul sau apeși un procent, salvezi -> pleacă singur spre 5starDesk
-export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalvat }: {
-  apt: { id: string; nume: string; nota?: string | null }; de: string; pana: string; setPana: (z: string) => void
-  pret: Record<string, PretZi>; mod: 'test' | 'real' | null; onInchide: () => void; onSalvat: () => void
+type AptP = { id: string; nume: string; nota?: string | null }
+// Update 340: panoul lucrează pe unul sau mai multe apartamente (aceleași zile); procentele se aplică pe prețul fiecărei
+// zile din fiecare apartament, prețul scris - la toate
+export function PanouPret({ apts, toate, setAptIds, multi, setMulti, de, pana, setPana, preturi, mod, onInchide, onSalvat }: {
+  apts: AptP[]; toate: AptP[]; setAptIds: (ids: string[]) => void; multi: boolean; setMulti: (m: boolean) => void
+  de: string; pana: string; setPana: (z: string) => void
+  preturi: Record<string, Record<string, PretZi>>; mod: 'test' | 'real' | null; onInchide: () => void; onSalvat: () => void
 }) {
   const [val, setVal] = useState(''), [salvez, setSalvez] = useState(false), [msg, setMsg] = useState<{ t: string; c: string } | null>(null)
   const zile = useMemo(() => { const l: string[] = []; for (let z = de; z <= pana && l.length < 120; z = plusZile(z, 1)) l.push(z); return l }, [de, pana])
-  const libere = zile.filter(z => pret[z] && pret[z].stare !== 'ocupat')
-  const v = libere.map(z => pret[z].lista), va = libere.map(z => pret[z].airbnb), manuale = libere.filter(z => pret[z].manual).length
+  const libereApt = (id: string) => zile.filter(z => preturi[id]?.[z] && preturi[id][z].stare !== 'ocupat')
+  const perApt = apts.map(a => ({ a, z: libereApt(a.id), p: preturi[a.id] || {} }))
+  const libere = perApt.flatMap(x => x.z.map(z => ({ id: x.a.id, z, p: x.p[z] })))
+  const v = libere.map(x => x.p.lista), va = libere.map(x => x.p.airbnb), manuale = libere.filter(x => x.p.manual).length
+  const ids = apts.map(a => a.id), unul = apts.length === 1, apt = apts[0]
   const zz = (z: string) => `${+z.slice(8, 10)}.${z.slice(5, 7)}`
 
   // rezultatul trimiterii automate (Pms5sdAuto)
@@ -90,7 +97,7 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
     return () => window.removeEventListener('pms5sd:rezultat', f)
   }, [])
 
-  async function salveaza(calc: (z: string) => number | null, descriere: string) {
+  async function salveaza(calc: (p: PretZi) => number | null, descriere: string) {
     if (!libere.length || salvez) return
     setSalvez(true); setMsg(null)
     // citire proaspătă: nu suprascriem ce s-a schimbat între timp în Setare prețuri (alt dispozitiv)
@@ -98,12 +105,12 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
     if (e1) { setSalvez(false); setMsg({ t: 'Nu am putut citi prețurile: ' + e1.message, c: '#F87171' }); return }
     let s = parseTarife(data?.valoare)
     const canal = s.canale[s.trimis5sd]
-    for (const z of libere) { const nou = calc(z); s = setPretManual(s, apt.id, z, nou == null ? null : netPentruLista(nou, canal)) }
+    for (const x of libere) { const nou = calc(x.p); s = setPretManual(s, x.id, x.z, nou == null ? null : netPentruLista(nou, canal)) }
     const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_TARIFE, valoare: JSON.stringify(s) }, { onConflict: 'cheie' })
     setSalvez(false)
     if (error) { setMsg({ t: 'Nu s-a salvat: ' + error.message, c: '#F87171' }); return }
     setVal('')
-    setMsg({ t: `${descriere} — salvat. ${mod === 'real' ? 'Se trimite spre Booking / Airbnb în câteva secunde…' : 'Modul PMS e TEST — nu pleacă spre platforme.'}`, c: '#7BC8FF' })
+    setMsg({ t: `${descriere}${unul ? '' : ` la ${perApt.filter(x => x.z.length).length} apartamente`} — salvat. ${mod === 'real' ? 'Se trimite spre Booking / Airbnb în câteva secunde…' : 'Modul PMS e TEST — nu pleacă spre platforme.'}`, c: '#7BC8FF' })
     onSalvat()
   }
   const nr = Number(String(val).replace(',', '.'))
@@ -113,9 +120,9 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
       <div onMouseDown={e => e.stopPropagation()} style={{ pointerEvents: 'auto', width: '100%', maxWidth: 560, maxHeight: '80vh', overflowY: 'auto', background: 'rgba(8,18,36,0.98)', border: '1px solid rgba(77,163,255,0.35)', borderRadius: 14, boxShadow: '0 -8px 30px rgba(0,0,0,0.5)', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 800, color: '#fff' }}>💰 {apt.nota ? `${apt.nota} · ` : ''}{apt.nume}</div>
+            <div data-pret-titlu style={{ fontSize: 14, fontWeight: 800, color: '#fff' }}>💰 {unul ? `${apt.nota ? `${apt.nota} · ` : ''}${apt.nume}` : `${apts.length} apartamente · ${apts.map(a => a.nota || a.nume).join(', ')}`}</div>
             <div style={{ fontSize: 12, color: 'rgba(159,215,255,0.7)', marginTop: 2 }}>
-              {zz(de)}{pana !== de ? ` → ${zz(pana)}` : ''} · {libere.length} {libere.length === 1 ? 'noapte liberă' : 'nopți libere'}
+              {zz(de)}{pana !== de ? ` → ${zz(pana)}` : ''} · {libere.length} {libere.length === 1 ? 'noapte liberă' : 'nopți libere'}{unul ? '' : ' în total'}
               {v.length ? <> · acum <b style={{ color: '#BFE3FF' }}>{Math.min(...v) === Math.max(...v) ? Math.min(...v) : `${Math.min(...v)}–${Math.max(...v)}`} RON</b> pe Booking · <b style={{ color: '#BFE3FF' }}>{Math.min(...va) === Math.max(...va) ? Math.min(...va) : `${Math.min(...va)}–${Math.max(...va)}`}</b> pe Airbnb</> : null}
               {manuale ? <span style={{ color: '#FCD34D' }}> · {manuale} puse de mână</span> : null}
             </div>
@@ -131,9 +138,27 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
           <button onClick={() => setPana(plusZile(de, 6))} style={{ ...btnMic, width: 'auto', padding: '0 8px' }}>7 zile</button>
         </div>
 
+        {/* mai multe apartamente: din listă sau apăsând pe celulele lor din calendar */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button data-pret-multi onClick={() => setMulti(!multi)} style={{ ...btnMic, width: 'auto', padding: '0 10px', fontSize: 12, background: multi ? 'rgba(252,211,77,0.15)' : 'rgba(77,163,255,0.1)', border: `1px solid ${multi ? 'rgba(252,211,77,0.55)' : 'rgba(159,215,255,0.25)'}`, color: multi ? '#FCD34D' : '#BFE3FF' }}>
+              🏢 {multi ? 'Gata cu alegerea' : 'Mai multe apartamente'}</button>
+            {multi && <>
+              <button data-pret-toate onClick={() => setAptIds(toate.map(a => a.id))} style={{ ...btnMic, width: 'auto', padding: '0 9px', fontSize: 12 }}>Toate</button>
+              <span style={{ fontSize: 11, color: 'rgba(159,215,255,0.55)' }}>sau apasă pe celulele lor din calendar</span>
+            </>}
+          </div>
+          {multi && <div data-pret-apts style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {toate.map(a => { const on = ids.includes(a.id), n = on ? libereApt(a.id).length : 0
+              return <button key={a.id} data-pret-apt={a.nota || a.id} title={a.nume} onClick={() => setAptIds(on ? ids.filter(x => x !== a.id) : [...ids, a.id])}
+                style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: `1px solid ${on ? 'rgba(252,211,77,0.6)' : 'rgba(159,215,255,0.2)'}`, background: on ? 'rgba(252,211,77,0.14)' : 'transparent', color: on ? '#FCD34D' : 'rgba(191,227,255,0.75)' }}>
+                {on ? '✓ ' : ''}{a.nota || a.nume}{on && !n ? ' · ocupat' : ''}</button> })}
+          </div>}
+        </div>
+
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {CHIPS.map(p => (
-            <button key={p} data-pret-procent={p} disabled={!libere.length || salvez} onClick={() => salveaza(z => Math.round(pret[z].lista * (1 + p / 100)), `${p > 0 ? '+' : ''}${p}%`)}
+            <button key={p} data-pret-procent={p} disabled={!libere.length || salvez} onClick={() => salveaza(x => Math.round(x.lista * (1 + p / 100)), `${p > 0 ? '+' : ''}${p}%`)}
               style={{ flex: '1 0 60px', padding: '9px 0', borderRadius: 9, cursor: 'pointer', fontSize: 13, fontWeight: 800, border: `1px solid ${p < 0 ? 'rgba(248,113,113,0.45)' : 'rgba(74,222,128,0.45)'}`, background: p < 0 ? 'rgba(248,113,113,0.1)' : 'rgba(74,222,128,0.1)', color: p < 0 ? '#FCA5A5' : '#86EFAC' }}>
               {p > 0 ? '+' : ''}{p}%</button>
           ))}
@@ -151,7 +176,7 @@ export function PanouPret({ apt, de, pana, setPana, pret, mod, onInchide, onSalv
         {manuale > 0 && <button data-pret-automat disabled={salvez} onClick={() => salveaza(() => null, 'Revenit la prețul automat')} style={{ alignSelf: 'flex-start', fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(159,215,255,0.25)', background: 'transparent', color: '#9FD7FF', cursor: 'pointer' }}>↺ Revino la prețul automat ({manuale} {manuale === 1 ? 'zi' : 'zile'})</button>}
         {!libere.length && <div style={{ fontSize: 12, color: '#FCD34D' }}>Zilele alese sunt ocupate sau fără preț — alege nopți libere.</div>}
         {msg && <div data-pret-mesaj style={{ fontSize: 12, color: msg.c }}>{msg.t}</div>}
-        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Scrii prețul de pe Booking; Airbnb primește automat prețul echivalent (fără reducerea Booking), ca oaspetele să vadă același preț pe ambele. Procentele se aplică pe prețul fiecărei zile. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
+        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Scrii prețul de pe Booking; Airbnb primește automat prețul echivalent (fără reducerea Booking), ca oaspetele să vadă același preț pe ambele. Procentele se aplică pe prețul fiecărei zile (la fiecare apartament ales). Mai multe apartamente: „🏢 Mai multe apartamente”, sau pe calculator trage și în jos peste rânduri / Shift + clic. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
       </div>
     </div>
   )

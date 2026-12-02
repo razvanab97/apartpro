@@ -124,9 +124,11 @@ export default function CalendarPage() {
   const [selApt, setSelApt]     = useState('')
   const [viewMode, setViewMode] = useState<'rez'|'sume'|'pret'>('rez')
   // modul „Prețuri” (Update 328): panoul de modificare + reîncărcarea după salvare
-  const [panouPret, setPanouPret] = useState<{aptId:string;de:string;pana:string}|null>(null)
+  // Update 340 (cerut direct: „să putem selecta prețurile și pe mai multe apartamente într-o zi și să scadă la toate”):
+  // panoul de preț lucrează pe o listă de apartamente; multi = apăsarea pe alte celule adaugă / scoate apartamentul
+  const [panouPret, setPanouPret] = useState<{aptIds:string[];de:string;pana:string;multi?:boolean}|null>(null)
   const [versPret, setVersPret] = useState(0)
-  const tragPret = useRef<{aptId:string;de:string}|null>(null)
+  const tragPret = useRef<{aptId:string;de:string;ai:number}|null>(null)
   useEffect(()=>{ const f=()=>{ tragPret.current=null }; window.addEventListener('mouseup',f); return ()=>window.removeEventListener('mouseup',f) },[])
   const [tooltip, setTooltip]   = useState<{rez:Rez;x:number;y:number}|null>(null)
   const [culoareSalvez, setCuloareSalvez] = useState(false)
@@ -786,7 +788,10 @@ export default function CalendarPage() {
                           if(mobil&&(previz||tooltip)){ e.preventDefault(); setPreviz(null); setTooltip(null); return }
                           // modul Prețuri: apăsarea deschide direct panoul de preț pe ziua aceea; pe calculator, trăgând peste
                           // zilele următoare se extinde perioada (pe telefon - din panou). Fără selecția de rezervare nouă (Update 334)
-                          if(viewMode==='pret'){ e.preventDefault(); setPanouPret({aptId:apt.id,de:ds,pana:ds}); tragPret.current=mobil?null:{aptId:apt.id,de:ds}; return }
+                          if(viewMode==='pret'){ e.preventDefault()
+                            // mod „mai multe apartamente” (sau Shift / ⌘ / Ctrl + clic): apartamentul se adaugă / se scoate, zilele rămân
+                            if(panouPret && (panouPret.multi || e.shiftKey || e.metaKey || e.ctrlKey)){ const pp=panouPret; const are=pp.aptIds.includes(apt.id); const ids=are?pp.aptIds.filter(x=>x!==apt.id):[...pp.aptIds,apt.id]; if(ids.length) setPanouPret({...pp,aptIds:ids}); return }
+                            setPanouPret({aptIds:[apt.id],de:ds,pana:ds}); tragPret.current=mobil?null:{aptId:apt.id,de:ds,ai}; return }
                           e.preventDefault()
                           setDragStart({aptId:apt.id,day:d})
                           setDragEnd(d)
@@ -794,7 +799,10 @@ export default function CalendarPage() {
                           setPanel(null)
                         }}
                         onMouseEnter={()=>{
-                          const tp=tragPret.current; if(viewMode==='pret' && tp && tp.aptId===apt.id && ds>=tp.de){ setPanouPret(p=>p&&{...p,pana:ds}); return }
+                          const tp=tragPret.current; if(viewMode==='pret' && tp && ds>=tp.de){
+                            // trăgând și în jos / în sus se adaugă apartamentele dintre rânduri
+                            const ids=displayApts.slice(Math.min(tp.ai,ai),Math.max(tp.ai,ai)+1).map(a=>a.id)
+                            setPanouPret(p=>p&&{...p,pana:ds,aptIds:ids}); return }
                           if(isDragging && dragStart?.aptId===apt.id) setDragEnd(d)
                         }}
                         onMouseUp={()=>{
@@ -802,7 +810,7 @@ export default function CalendarPage() {
                             const from=Math.min(dragStart.day,dragEnd)
                             const to=Math.max(dragStart.day,dragEnd)
                             // modul Prețuri: selecția deschide panoul de preț (nu rezervare nouă)
-                            if(viewMode==='pret'){ setPanouPret({aptId:apt.id,de:isoDate(year,month,from),pana:isoDate(year,month,to)}); setDragStart(null); setDragEnd(null); setIsDragging(false); return }
+                            if(viewMode==='pret'){ setPanouPret({aptIds:[apt.id],de:isoDate(year,month,from),pana:isoDate(year,month,to)}); setDragStart(null); setDragEnd(null); setIsDragging(false); return }
                             openNewRez(apt.id,from,to)
                           }
                           setIsDragging(false)
@@ -812,7 +820,7 @@ export default function CalendarPage() {
 
                         {/* modul Prețuri: prețul de pe Booking pe zilele libere, de azi încolo */}
                         {viewMode==='pret' && !r && ds>=today && preturi[apt.id]?.[ds]?.stare==='liber' && <CelulaPret p={preturi[apt.id][ds]} mobil={mobil} stanga={tail ? COL_W/2 : 0}/>}
-                        {viewMode==='pret' && panouPret?.aptId===apt.id && ds>=panouPret.de && ds<=panouPret.pana && <div style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
+                        {viewMode==='pret' && panouPret?.aptIds.includes(apt.id) && ds>=panouPret.de && ds<=panouPret.pana && <div style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
 
                         {/* Reservation bar */}
                         {r && isStart && (()=>{
@@ -1526,7 +1534,7 @@ Echipa AB Homes Iași`)}
       )}
 
       {confirmareId&&<ConfirmareClient rezervareId={confirmareId} onClose={()=>setConfirmareId(null)}/>}
-      {viewMode==='pret' && panouPret && (()=>{ const a=apts.find(x=>x.id===panouPret.aptId); return a ? <PanouPret apt={a} de={panouPret.de} pana={panouPret.pana} setPana={z=>setPanouPret(p=>p&&{...p,pana:z<p.de?p.de:z})} pret={preturi[a.id]||{}} mod={modPms} onInchide={()=>setPanouPret(null)} onSalvat={()=>setVersPret(v=>v+1)}/> : null })()}
+      {viewMode==='pret' && panouPret && (()=>{ const sel=displayApts.filter(x=>panouPret.aptIds.includes(x.id)); return sel.length ? <PanouPret apts={sel} toate={displayApts.filter(x=>preturi[x.id])} setAptIds={ids=>setPanouPret(p=>p&&(ids.length?{...p,aptIds:ids}:p))} multi={!!panouPret.multi} setMulti={m=>setPanouPret(p=>p&&{...p,multi:m})} de={panouPret.de} pana={panouPret.pana} setPana={z=>setPanouPret(p=>p&&{...p,pana:z<p.de?p.de:z})} preturi={preturi} mod={modPms} onInchide={()=>setPanouPret(null)} onSalvat={()=>setVersPret(v=>v+1)}/> : null })()}
       {oferta&&<OfertaLink apts={apts} initial={oferta==='lista'?undefined:oferta} onClose={()=>{ setOferta(null); load() }}/>}
       {/* Editare - formularul complet de rezervare (comun cu pagina Rezervari) */}
       {editId&&(
