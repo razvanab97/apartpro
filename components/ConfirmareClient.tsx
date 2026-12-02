@@ -136,11 +136,14 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   const [oraCo, setOraCo] = useState(oreRezervare(rezervare)?.pana || '11:00')
   const [oaspeti, setOaspeti] = useState(String(Number(rezervare.nr_persoane) || 1))
   const [total, setTotal] = useState(String(totalImplicit || ''))
-  // discount % (Update 339): se aplica pe „Total sejur” (prețul dinainte de reducere); pe confirmare apare prețul vechi tăiat
-  // + „-x%”, iar totalul / restul de plată se calculează din prețul cu reducere. Doar pe confirmare - rezervarea nu se schimbă.
+  // discount % (Update 339; inversat în Update 341 la cererea directă: „noi punem prețul stabilit pentru rezervare și
+  // discountul și să ne arate prețul total”): „Total sejur” rămâne prețul stabilit (cât plătește clientul); din procent se
+  // calculează prețul de dinainte de reducere (total / (1 - x%), rotunjit la leu), arătat tăiat pe confirmare cu „-x%”.
+  // Doar pe confirmare - rezervarea nu se schimbă.
   const [discount, setDiscount] = useState('')
   const pDisc = Math.min(99, Math.max(0, nr(discount)))
-  const totalCuDisc = pDisc > 0 ? Math.round(nr(total) * (1 - pDisc / 100) * 100) / 100 : nr(total)
+  const totalCuDisc = nr(total)
+  const totalFaraDisc = pDisc > 0 && nr(total) > 0 ? Math.round(nr(total) / (1 - pDisc / 100)) : nr(total)
   const [achitat, setAchitat] = useState(String(im0.achitatImplicit))
   // avans de plata (cerut direct: „când avem avans de plată, să apară și aici informația”): implicit ce mai lipseste din
   // „Avans de încasat” al rezervarii, cu termenul ei; se poate schimba / goli aici
@@ -184,10 +187,10 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
       const f = factor || 1, afis = factor ? monedaAfis : monedaBaza, conv = (x: number) => Math.round(x * f * 100) / 100
       return { total: conv(totalCuDisc), achitat: conv(nr(achitat)), avansDePlata: conv(nr(avansDe)), moneda: afis,
         totalBaza: afis !== monedaBaza && arataBaza ? fmtBani(totalCuDisc, monedaBaza) : null,
-        discount: pDisc > 0 && nr(total) > 0 ? pDisc : 0, totalInitial: pDisc > 0 && nr(total) > 0 ? conv(nr(total)) : null }
+        discount: pDisc > 0 && nr(total) > 0 ? pDisc : 0, totalInitial: pDisc > 0 && nr(total) > 0 ? conv(totalFaraDisc) : null }
     })(),
     avansTermen: nr(avansDe) > 0 ? (avansTermen || null) : null,
-  }), [limba, prenume, rezervare, apt, oraCi, oraCo, oaspeti, total, totalCuDisc, pDisc, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
+  }), [limba, prenume, rezervare, apt, oraCi, oraCo, oaspeti, total, totalCuDisc, totalFaraDisc, pDisc, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
 
   useEffect(() => { let v = true; incarcaFonturi().then(() => v && setGata(true)); return () => { v = false } }, [])
   useEffect(() => {
@@ -297,8 +300,8 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
           <div data-discount style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
             {et('Discount (%)', <input data-camp="discount" inputMode="decimal" placeholder="gol = fără reducere" value={discount} onChange={e => setDiscount(e.target.value)} style={camp} />, '#F3A6E0')}
             <div data-discount-info style={{ fontSize: 11.5, paddingBottom: 9, color: pDisc > 0 && nr(total) > 0 ? '#F3A6E0' : 'rgba(159,215,255,0.45)' }}>
-              {pDisc > 0 && nr(total) > 0 ? <>Total cu reducere: <b style={{ color: '#FFFFFF' }}>{fmtBani(totalCuDisc, monedaBaza)}</b> <span style={{ whiteSpace: 'nowrap' }}>(−{fmtBani(Math.round((nr(total) - totalCuDisc) * 100) / 100, monedaBaza)})</span></>
-                : pDisc > 0 ? 'Completează „Total sejur”' : 'Se aplică pe „Total sejur”'}
+              {pDisc > 0 && nr(total) > 0 ? <>Preț fără reducere: <b style={{ color: '#FFFFFF' }}>{fmtBani(totalFaraDisc, monedaBaza)}</b> <span style={{ whiteSpace: 'nowrap' }}>(−{fmtBani(totalFaraDisc - totalCuDisc, monedaBaza)})</span></>
+                : pDisc > 0 ? 'Completează „Total sejur”' : '„Total sejur” = prețul stabilit; pe confirmare apare și prețul fără reducere, tăiat'}
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
