@@ -9,6 +9,7 @@ import { TARI, oraseTara, taraOblio } from '@/lib/tariOrase'
 import ConfirmareClient from '@/components/ConfirmareClient'
 import DublareRezervare from '@/components/DublareRezervare'
 import DocumentConfirmare from '@/components/DocumentConfirmare'
+import ProformaOblio from '@/components/ProformaOblio'
 import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
 import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
 import { evenimente, sursaText, type IntrareIstoric } from '@/lib/istoricRezervare'
@@ -937,6 +938,10 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                   </div>
                 </div>
               </div>
+            </Group>
+            <Group title="Factură proformă">
+              <ProformaOblio rezervareId={editing.id} activ={tab === 'factura'} client={clientFact} numeClient={editing.nume_client || ''} suma={sumaFact} nesalvat={arePending()}
+                sumaText={`${fmt(Number(sumaFact) > 0 ? Number(sumaFact) : Number(editing.valoare_bruta) || 0)} ${moneda}${moneda !== 'RON' ? ' (în lei, la cursul BNR)' : ''}`} />
             </Group>
             <Group title="Factură">
               {editing.factura_numar ? (
