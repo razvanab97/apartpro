@@ -197,6 +197,20 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
       .then(({ data }) => { const p: any = (data as any)?.proprietar; if (viu) setTelProp(p ? { nume: p.nume || '', tel: p.telefon || null } : null) }).catch(() => {})
     return () => { viu = false }
   }, [open, editing?.apartament_id, editing?.apartament?.proprietar?.telefon]) // eslint-disable-line react-hooks/exhaustive-deps
+  // altă rezervare pe același apartament în aceleași nopți - doar AVERTISMENT (nu blochează: uneori e voit), citit din bază
+  // la fiecare schimbare de apartament / date (înainte fereastra nu semnala deloc o suprapunere)
+  const [suprapuse, setSuprapuse] = useState<{ nume: string; ci: string; co: string }[]>([])
+  useEffect(() => {
+    const a = editing?.apartament_id, ci = editing?.data_checkin, co = editing?.data_checkout
+    if (!open || !a || !ci || !co || co < ci || editing?.status_rezervare === 'anulata') { setSuprapuse([]); return }
+    let viu = true
+    const t = setTimeout(() => {
+      let q = supabase.from('rezervari').select('id,nume_client,data_checkin,data_checkout,camera_semnalata').eq('apartament_id', a).neq('status_rezervare', 'anulata').lt('data_checkin', co).gt('data_checkout', ci).limit(5)
+      if (editing?.id) q = q.neq('id', editing.id)
+      Promise.resolve(q).then(({ data }) => { if (viu) setSuprapuse((data || []).filter((x: any) => x.camera_semnalata !== 'NEALOCAT').map((x: any) => ({ nume: x.nume_client || '?', ci: x.data_checkin, co: x.data_checkout }))) })
+    }, 400)
+    return () => { viu = false; clearTimeout(t) }
+  }, [open, editing?.id, editing?.apartament_id, editing?.data_checkin, editing?.data_checkout, editing?.status_rezervare])
   const msgPropietar = () => {
     const apt = String(apartamente.find(a => a.id === editing.apartament_id)?.nume || editing.apartament?.nume || 'apartament').trim()
     const zi = (d?: string) => d ? new Date(d + 'T12:00:00').toLocaleDateString('ro-RO', { day: '2-digit', month: 'long', year: 'numeric' }) : ''
@@ -673,6 +687,14 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                   </div>
                 </div>
               </div>
+              {editing.data_checkin && editing.data_checkout && editing.data_checkout < editing.data_checkin && (
+                <div data-rez-date-gresite className="rz-msg rz-msg-err" style={{ marginTop: 10 }}><AlertTriangle size={13} /> Check-out-ul e înaintea check-in-ului — corectează datele.</div>
+              )}
+              {suprapuse.length > 0 && (
+                <div data-rez-suprapunere style={{ marginTop: 10, padding: '9px 12px', borderRadius: 10, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)', fontSize: 12.5, color: '#FCD34D', lineHeight: 1.45 }}>
+                  ⚠ Apartamentul mai are o rezervare în aceste nopți: {suprapuse.map(x => `${x.nume} (${fmtZi(x.ci)} → ${fmtZi(x.co)})`).join(', ')}. Verifică să nu fie o dublură.
+                </div>
+              )}
               {/* orele de stat la locație (Update 317): obligatorii la rezervarea de zi (check-out în aceeași zi), opționale altfel */}
               {(() => { const o = oreRezervare(editing), deZi = !!editing.data_checkin && editing.data_checkin === editing.data_checkout
                 const de = editing.ora_checkin ?? o?.de ?? '', pana = editing.ora_checkout ?? o?.pana ?? ''

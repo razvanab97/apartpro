@@ -209,6 +209,8 @@ export default function CalendarPage() {
   const [oaspete0, setOaspete0] = useState({ oaspete:'', telefon:'' })   // oaspetele primului apartament din grup
   const [lastSaved, setLastSaved] = useState<any>(null)
   const [saveError, setSaveError] = useState<string|null>(null)
+  // apartamentul e deja ocupat pe datele alese: avertisment + „Salvează totuși” (cheia = apartament|check-in|check-out)
+  const [ocupatAvert, setOcupatAvert] = useState<{ cheie:string; text:string }|null>(null)
   // Editarea deschide formularul complet (acelasi ca in Rezervari) - inainte era un editor separat,
   // simplificat, iar butonul lui ramanea sub marginea ecranului in cardul rezervarii
   const [editId, setEditId] = useState<string|null>(null)
@@ -322,11 +324,27 @@ export default function CalendarPage() {
     const oc=grup.filter(g=>ocupatIn(g.aptId,newRez.checkin,newRez.checkout)).map(g=>apts.find(a=>a.id===g.aptId)?.nota||'?')
     return oc.length?`Ocupat în perioada aleasă: ${oc.join(', ')}`:null
   }
-  async function saveRez(){
+  async function saveRez(forteaza=false){
+    // un clic = o rezervare: in timpul salvarii si cat sta afisat „Salvat!” (4 s) butonul nu mai salveaza inca o data
+    // (dublurile HD02 / EX59 din 02.12: aceeasi rezervare salvata de doua ori, la 2-4 secunde)
+    if(saving || saveOk) return
     if(!newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout){return}
     if(grupProbleme()){ setSaveError(grupProbleme()); return }
     setSaving(true)
     setSaveError(null)
+    // apartamentul (primul rand) e deja ocupat pe datele alese? - citit din baza, nu din calendarul afisat
+    const cheieOc = `${newRez.aptId}|${newRez.checkin}|${newRez.checkout}`
+    if(!(forteaza && ocupatAvert?.cheie===cheieOc)){
+      const { data: supr } = await supabase.from('rezervari').select('nume_client,data_checkin,data_checkout,camera_semnalata')
+        .eq('apartament_id', newRez.aptId).neq('status_rezervare','anulata').lt('data_checkin', newRez.checkout).gt('data_checkout', newRez.checkin).limit(5)
+      const s = (supr||[]).filter((x:any)=>x.camera_semnalata!=='NEALOCAT')
+      if(s.length){
+        const zz=(d:string)=>d.split('-').reverse().slice(0,2).join('.')
+        setOcupatAvert({ cheie:cheieOc, text:`${apts.find(a=>a.id===newRez.aptId)?.nota||'Apartamentul'} e deja ocupat: ${s.map((x:any)=>`${x.nume_client||'?'} (${zz(x.data_checkin)} → ${zz(x.data_checkout)})`).join(', ')}` })
+        setSaving(false); return
+      }
+    }
+    setOcupatAvert(null)
     const nopti = nightsBetween(newRez.checkin, newRez.checkout)
 
     // Numar rezervare automat (la grup: unul pe apartament, consecutive)
@@ -1301,7 +1319,16 @@ export default function CalendarPage() {
 
                 <button data-oferta-din-rez onClick={()=>setOferta({ aptId:newRez.aptId, checkin:newRez.checkin, checkout:newRez.checkout, total:newRez.pret, moneda:newRez.moneda, persoane:newRez.persoane, nume:newRez.nume, telefon:newRez.telefon })}
                   style={{ width:'100%',padding:'9px',marginBottom:8,borderRadius:10,border:'1px solid rgba(56,189,248,0.4)',background:'rgba(56,189,248,0.08)',color:'#7DD3FC',fontSize:13,fontWeight:700,cursor:'pointer' }}>🔗 Trimite ofertă prin link — clientul completează datele</button>
-                <button onClick={saveRez} disabled={saving || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout || !!grupProbleme()}
+                {ocupatAvert && ocupatAvert.cheie===`${newRez.aptId}|${newRez.checkin}|${newRez.checkout}` && !saveOk && (
+                  <div data-rez-ocupat style={{ marginBottom:8,padding:'9px 11px',background:'rgba(251,191,36,0.08)',border:'1px solid rgba(251,191,36,0.35)',borderRadius:8,fontSize:12,color:'#FCD34D',lineHeight:1.45 }}>
+                    ⚠ {ocupatAvert.text}. Salvezi totuși o a doua rezervare peste ea?
+                    <div style={{ display:'flex',gap:8,marginTop:8 }}>
+                      <button type="button" onClick={()=>setOcupatAvert(null)} style={{ flex:1,padding:'7px',borderRadius:8,border:'1px solid rgba(255,255,255,0.15)',background:'transparent',color:'rgba(214,228,244,0.8)',fontSize:12,fontWeight:600,cursor:'pointer' }}>Renunț</button>
+                      <button type="button" data-rez-ocupat-forteaza disabled={saving} onClick={()=>void saveRez(true)} style={{ flex:1,padding:'7px',borderRadius:8,border:'none',background:'rgba(251,191,36,0.75)',color:'#1a1205',fontSize:12,fontWeight:700,cursor:'pointer' }}>Salvează totuși</button>
+                    </div>
+                  </div>
+                )}
+                <button data-rez-salveaza onClick={()=>void saveRez()} disabled={saving || saveOk || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout || !!grupProbleme()}
                   style={{ width:'100%',padding:'11px',borderRadius:10,border:'none',background:saveOk?'rgba(74,222,128,0.8)':'rgba(124,58,237,0.8)',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8,transition:'all .2s',opacity:(!newRez.aptId||!newRez.nume||!newRez.checkin||!newRez.checkout)&&!saving?0.5:1 }}>
                   {saving ? <Loader size={16} style={{ animation:'spin 1s linear infinite' }}/> : saveOk ? <><Check size={16}/>Salvat!</> : <><Plus size={16}/>{grup.length?`Salvează grupul (${grup.length+1} apartamente)`:'Salvează rezervarea'}</>}
                 </button>
