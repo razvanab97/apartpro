@@ -12,6 +12,8 @@ import RezervareEditor from '@/components/RezervareEditor'
 // Doar citire; „ignoră” ține minte (setari sanatate_ignorate) ce e voit, ca lista să rămână curată. Clic = deschide rezervarea.
 
 const CHEIE_IGN = 'sanatate_ignorate'
+type IncasateMem = Record<string, { r: RandSanatate; rest: number; vechi: { status_plata: any; suma_incasata: any; culoare: any } }>
+let MEM_INCASATE: IncasateMem = {}
 const SEL = 'id,apartament_id,data_checkin,data_checkout,status_rezervare,valoare_bruta,suma_incasata,avans,moneda,canal,status_plata,camera_semnalata,observatii,nume_client,apartament:apartamente(nota,nume)'
 const aziRo = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 const zz = (d: string) => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : '?'
@@ -56,6 +58,40 @@ export default function SanatateRezervari() {
     setIgn(nou)
     const { error } = await supabase.from('setari').upsert({ cheie: CHEIE_IGN, valoare: JSON.stringify(nou.slice(-500)) }, { onConflict: 'cheie' })
     if (error) { setEroare('Nu am putut salva: ' + error.message); setIgn(ign) }
+  }
+
+  // „✓ Încasat” (cerut direct: „să putem bifa aici dacă s-a încasat și să se seteze și în calendar și în rezervare și dacă
+  // are o culoare de încasare, să se transforme în standard”): plata = achitat, încasatul efectiv = totalul (dacă era gol),
+  // iar galbenul „De plată” din calendar redevine culoarea normală (roșul „Mutată” rămâne). „Anulează” pune înapoi exact ce era.
+  // ținute și în memoria modulului: Dashboard-ul se reîncarcă la „rezervari:modificate” și remontează panoul
+  const [incasate, setIncasateS] = useState<IncasateMem>(() => MEM_INCASATE)
+  const setIncasate = (f: (m: IncasateMem) => IncasateMem) => { MEM_INCASATE = f(MEM_INCASATE); setIncasateS(MEM_INCASATE) }
+  const [lucrez, setLucrez] = useState<string | null>(null)
+  async function marcheazaIncasat(r: RandSanatate, rest: number) {
+    if (lucrez) return
+    setLucrez(r.id); setEroare('')
+    const { data: v, error: e0 } = await supabase.from('rezervari').select('*').eq('id', r.id).maybeSingle()
+    if (e0 || !v) { setLucrez(null); setEroare('Nu am putut citi rezervarea: ' + (e0?.message || 'nu există')); return }
+    const vechi = { status_plata: v.status_plata ?? null, suma_incasata: v.suma_incasata ?? null, culoare: v.culoare ?? null }
+    const patch: Record<string, any> = { status_plata: 'achitat' }
+    if (!(Number(v.suma_incasata) > 0) && Number(v.valoare_bruta) > 0) patch.suma_incasata = Number(v.valoare_bruta)
+    if (v.culoare === 'galben') patch.culoare = null
+    const { error } = await supabase.from('rezervari').update(patch).setHeader('x-sursa', 'dashboard').eq('id', r.id)
+    setLucrez(null)
+    if (error) { setEroare('Nu am putut marca încasarea: ' + error.message); return }
+    setIncasate(m => ({ ...m, [r.id]: { r, rest, vechi } }))
+    window.dispatchEvent(new CustomEvent('rezervari:modificate'))
+  }
+  async function anuleazaIncasat(id: string) {
+    const x = incasate[id]; if (!x || lucrez) return
+    setLucrez(id); setEroare('')
+    const patch: Record<string, any> = { status_plata: x.vechi.status_plata, suma_incasata: x.vechi.suma_incasata }
+    if (x.vechi.culoare === 'galben') patch.culoare = 'galben'
+    const { error } = await supabase.from('rezervari').update(patch).setHeader('x-sursa', 'dashboard').eq('id', id)
+    setLucrez(null)
+    if (error) { setEroare('Nu am putut anula: ' + error.message); return }
+    setIncasate(m => { const n = { ...m }; delete n[id]; return n })
+    window.dispatchEvent(new CustomEvent('rezervari:modificate'))
   }
 
   if (!rows && !eroare) return null
@@ -107,10 +143,27 @@ export default function SanatateRezervari() {
                   {x.avans > 0 && <span style={{ fontSize: 11.5, color: C.galben }}>avans {bani(x.avans, x.r.moneda)} încasat · rest</span>}
                   <b style={{ fontFamily: 'monospace', fontSize: 13.5 }}>{bani(x.rest, x.r.moneda)}</b>
                   <span style={{ fontSize: 11, color: C.sub }}>{x.sosesteAzi ? 'sosește azi' : 'cazat'}</span>
+                  <button type="button" data-sanatate-incasat={x.r.id} disabled={!!lucrez} onClick={() => void marcheazaIncasat(x.r, x.rest)}
+                    title="Marchează plata ca încasată (Achitat) — se vede și în calendar și în rezervare; galbenul „De plată” redevine normal"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 7, border: '1px solid rgba(74,222,128,0.45)', background: 'rgba(74,222,128,0.1)', color: C.verde, fontSize: 12, fontWeight: 700, cursor: lucrez ? 'wait' : 'pointer', opacity: lucrez && lucrez !== x.r.id ? 0.5 : 1, alignSelf: 'center' }}>
+                    {lucrez === x.r.id ? '…' : '☐ Încasat'}
+                  </button>
                 </span>
               </div>
             ))}
           </div>}
+        {Object.keys(incasate).length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+            {Object.entries(incasate).map(([id, x]) => (
+              <div key={id} data-sanatate-incasata={id} style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', padding: '5px 10px', borderRadius: 9, background: 'rgba(74,222,128,0.06)', border: '1px solid rgba(74,222,128,0.22)', fontSize: 12.5 }}>
+                <span style={{ color: C.verde, fontWeight: 700 }}>✓ Încasat</span>
+                {nota(x.r)}<span style={{ minWidth: 0, overflowWrap: 'anywhere', color: C.sub }}>{x.r.nume_client || '—'} · {bani(x.rest, x.r.moneda)}{x.vechi.culoare === 'galben' ? ' · culoarea din calendar e acum normală' : ''}</span>
+                <button type="button" data-sanatate-anuleaza-incasat={id} disabled={!!lucrez} onClick={() => void anuleazaIncasat(id)}
+                  style={{ marginLeft: 'auto', background: 'none', border: 0, padding: 0, color: C.albastru, fontSize: 11.5, textDecoration: 'underline', cursor: 'pointer' }}>anulează</button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* probleme */}

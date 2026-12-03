@@ -13,6 +13,7 @@ export type Eveniment = { la: string; pana_la: string; tip: string; sursa: strin
 export const SURSA_LABEL: Record<string, string> = {
   manual: 'din fereastra rezervării', calendar: 'din calendar', asistent: 'de Asistent', sync5sd: 'sincronizare 5starDesk',
   oferta: 'ofertă prin link (clientul)', dublare: 'Dublează', aplicatie: 'din aplicație', server: 'automat (server)', sql: 'direct în baza de date',
+  dashboard: 'din Dashboard (Sănătatea rezervărilor)',
 }
 export const sursaText = (s?: string | null) => SURSA_LABEL[String(s || '')] || String(s || 'necunoscut')
 
