@@ -73,6 +73,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export default function Layout({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [reincarc, setReincarc] = useState(false)
 
   useEffect(() => {
     async function bgSync() {
@@ -163,6 +164,14 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 16 }}>🏢</span>
           <span style={{ fontSize: 14, fontWeight: 600, color: '#FFFFFF' }}>ApartPro</span>
+          {/* ↻ Reîncarcă (cerut direct: „un buton de refresh atunci când știm că a intrat o rezervare și încă nu apare în ERP,
+              să ceară din nou informația, ca și cum închid aplicația și o redeschid, dar fără să o mai închid”): reîncărcare completă */}
+          <button type="button" data-reincarca-app aria-label="Reîncarcă datele" title="Reîncarcă (ca la redeschiderea aplicației)" disabled={reincarc}
+            onClick={() => { setReincarc(true); setTimeout(() => window.location.reload(), 150) }}
+            style={{ marginLeft: 4, background: 'rgba(77,163,255,0.1)', border: '1px solid rgba(159,215,255,0.15)', borderRadius: 8, width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'rgba(159,215,255,0.8)' }}>
+            <RefreshCw size={17} style={reincarc ? { animation: 'reincarcaRot 0.8s linear infinite' } : undefined}/>
+          </button>
+          <style>{`@keyframes reincarcaRot { to { transform: rotate(360deg) } }`}</style>
         </div>
         <button onClick={() => setMobileMenuOpen(o => !o)} style={{
           background: 'rgba(77,163,255,0.1)', border: '1px solid rgba(159,215,255,0.15)',
