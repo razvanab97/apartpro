@@ -961,6 +961,42 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 </div>
               </div>
             </Group>
+            {/* (cerut direct: „să avem și aici secțiune de facturare de PJ; o dată completată, să rămână factura de făcut pe PJ, când
+                va fi cazul”) - la rezervările care nu sunt Airbnb (Airbnb are blocul lui mai jos, cu domiciliul). Se păstrează în setari
+                client_factura_<id> (salvarea automată), de unde le iau proforma, „Transformă în factură” și „Facturi gata de emis”. */}
+            {editing.canal !== 'airbnb' && !editing.factura_numar && (
+              <Group title="Facturare pe firmă (PJ)">
+                <div data-pj-rezervare style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label className="rz-check" data-pj-bifa>
+                    <input type="checkbox" checked={!!clientFact.pj} onChange={e => { const pj = e.target.checked; setFirmaStare({}); setClient(pj ? { pj, tara: 'Romania' } : { pj }); if (pj) setAltaTara(false) }} />
+                    Factura se face pe persoană juridică (firmă)
+                  </label>
+                  {clientFact.pj && (<>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                      <div style={{ flex: 1 }}><Label>CUI firmă</Label><input data-pj-cui value={clientFact.cui || ''} placeholder="ex. RO24837298" onChange={e => setClient({ cui: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void cautaFirma() } }} /></div>
+                      <button type="button" data-pj-cauta className="rz-btn" onClick={() => void cautaFirma()} disabled={firmaStare.incarc || !String(clientFact.cui || '').trim()} style={{ padding: '10px 14px' }}>
+                        {firmaStare.incarc ? <><Loader2 size={13} className="rz-spin" /> Caut…</> : 'Caută la ANAF'}
+                      </button>
+                    </div>
+                    {firmaStare.eroare && <div style={{ fontSize: 11.5, color: C.red }}>{firmaStare.eroare}</div>}
+                    {firmaStare.avert && <div style={{ fontSize: 11.5, color: C.amber }}>{firmaStare.avert}</div>}
+                    <div><Label>Denumire firmă</Label><input data-pj-denumire value={clientFact.firma || ''} placeholder="se completează din ANAF" onChange={e => setClient({ firma: e.target.value })} /></div>
+                    <div className="rz-grid rz-2">
+                      <div><Label>Nr. Reg. Com.</Label><input value={clientFact.regCom || ''} onChange={e => setClient({ regCom: e.target.value })} /></div>
+                      <div><Label>TVA</Label><select value={clientFact.platitorTva ? 'da' : 'nu'} onChange={e => setClient({ platitorTva: e.target.value === 'da' })}><option value="nu">neplătitoare de TVA</option><option value="da">plătitoare de TVA (RO)</option></select></div>
+                      <div><Label>Județ (sediu)</Label><select value={clientFact.judet} onChange={e => setClient({ judet: e.target.value })}><option value="">— alege —</option>{JUDETE.map(j => <option key={j} value={j}>{j}</option>)}</select></div>
+                      <div><Label>Localitate (sediu)</Label><input value={clientFact.localitate} onChange={e => setClient({ localitate: e.target.value })} /></div>
+                      <div style={{ gridColumn: '1 / -1' }}><Label>Adresa sediului</Label><input value={clientFact.adresa} onChange={e => setClient({ adresa: e.target.value })} /></div>
+                    </div>
+                    <div data-pj-stare style={{ fontSize: 11.5, lineHeight: 1.45, color: String(clientFact.cui || '').trim() && String(clientFact.firma || '').trim() ? C.green : C.amber }}>
+                      {String(clientFact.cui || '').trim() && String(clientFact.firma || '').trim()
+                        ? <>✓ Rămâne salvat la rezervare: proforma și factura se emit pe <b>{clientFact.firma}</b> (CUI {clientFact.cui}), nu pe {editing.nume_client || 'oaspete'}.{(clientFact as any).din_fisa ? ' Completat de oaspete în fișa de cazare.' : ''}</>
+                        : 'Scrie CUI-ul și apasă „Caută la ANAF” (sau completează denumirea).'}
+                    </div>
+                  </>)}
+                </div>
+              </Group>
+            )}
             <Group title="Factură proformă">
               <ProformaOblio rezervareId={editing.id} activ={tab === 'factura'} client={clientFact} numeClient={editing.nume_client || ''} suma={sumaFact} nesalvat={arePending()}
                 sumaText={`${fmt(Number(sumaFact) > 0 ? Number(sumaFact) : Number(editing.valoare_bruta) || 0)} ${moneda}${moneda !== 'RON' ? ' (în lei, la cursul BNR)' : ''}`}
