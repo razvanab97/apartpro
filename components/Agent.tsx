@@ -416,6 +416,9 @@ export default function Agent() {
       for (let i = 0; i < fis.length; i++) { setPasIncarcare(`Citesc factura ${fis.length > 1 ? `${i + 1}/${fis.length} ` : ''}„${fis[i].file.name}”…`); facturiNoi.push(await citesteFactura(fis[i].file, apts)) }
       setPasIncarcare('')
     }
+    // pe modul Facturi, pozele atașate merg și ca imagini la Asistent (raportat direct: buletinul atașat pe Facturi era citit doar
+    // ca factură, Asistentul nu-l vedea și propunea rezervarea cu „client necunoscut”) - așa citește numele din buletin / captură
+    const imgsFact = fis.length ? (await Promise.all(fis.filter(f => !(f.file.type === 'application/pdf' || /\.pdf$/i.test(f.file.name))).slice(0, MAX_CAPTURI).map(f => pregatesteCaptura(f.file).catch(() => null)))).filter((c): c is Captura => !!c) : []
     const nou: Msg[] = [...msgs, { role: 'user', content: t, ts: Date.now(), ...(mini?.length ? { imagini: mini } : {}), ...(facturiNoi ? { facturi: facturiNoi } : {}) }]
     setMsgs(nou)
     window.dispatchEvent(new CustomEvent('observator:eveniment', { detail: { tip: 'agent', tinta: t.slice(0, 300), detalii: { context: ctx?.rezervare_nume || null } } }))
@@ -423,7 +426,7 @@ export default function Agent() {
       // istoricul pentru AI: textul + starea cardurilor (ca sa stie ce s-a confirmat / renuntat)
       // imaginile intregi pleaca doar cu mesajul curent; in istoric ramane doar mentiunea lor
       const mesaje = nou.map((m, i) => ({ role: m.role, content: m.content + (m.imagini?.length && i < nou.length - 1 ? `\n[a atașat ${m.imagini.length} capturi — deja citite]` : '') + (m.facturi?.length ? `\n[a atașat ${m.facturi.length === 1 ? 'factura' : m.facturi.length + ' facturi'}: ${m.facturi.map(f => f.nume_fisier).join(', ')}]` : '') + (m.cards?.length ? '\n' + m.cards.map(c => `[card ${c.tip}${c.actiune ? ' ' + c.actiune : ''}: ${c.titlu || ''} — ${c.stare || 'afișat'}${c.info ? ' · ' + c.info : ''}]`).join('\n') : '') }))
-      const res = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mesaje, context: { pagina: pathname, mod, ...(mod === 'general' && ctx ? ctx : {}) }, imagini: imgs.map(c => ({ base64Data: c.base64Data, mimeType: c.mimeType })),
+      const res = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mesaje, context: { pagina: pathname, mod, ...(mod === 'general' && ctx ? ctx : {}) }, imagini: [...imgs, ...imgsFact].map(c => ({ base64Data: c.base64Data, mimeType: c.mimeType })),
         // toate facturile atasate in conversatie, in ordine (#1, #2…) - Asistentul le propune dupa numar
         facturi: mod === 'facturi' ? nou.flatMap((m, i) => (m.facturi || []).map(f => ({ ...f, trimisa_acum: i === nou.length - 1 }))) : [] }) })
       const j = await res.json()

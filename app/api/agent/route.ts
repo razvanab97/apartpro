@@ -477,7 +477,8 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       // rezervare de zi (Update 317): check-out în aceeași zi, cu orele de stat la locație
       const deZi = a.checkout === a.checkin
       if (deZi && (!oraS || !oraP || oraP <= oraS)) return { eroare: 'Rezervare de zi: cere orele de stat la locație (de la – până la), apoi reapelează cu ora_sosire și ora_plecare' }
-      if (!curat(a.nume_client)) return { eroare: 'Lipsește numele clientului' }
+      // fără nume inventat (raportat direct: card cu „Client: necunoscut” deși buletinul era atașat)
+      if (!curat(a.nume_client) || numeFals(a.nume_client)) return { eroare: 'Lipsește numele clientului. Dacă e atașat un buletin / pașaport / o captură, citește numele de acolo (Nume + Prenume) și reapelează; altfel întreabă-l pe utilizator. Nu folosi „necunoscut”.' }
       const ov = await suprapuneri(apt.id, a.checkin, a.checkout)
       const n = nopti(a.checkin, a.checkout), pers = Number(a.persoane) || 1
       const canal = ['direct', 'airbnb', 'booking', 'intern'].includes(a.canal) ? a.canal : 'direct'
@@ -660,6 +661,7 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       if (!ISO.test(a.checkin || '') || !ISO.test(a.checkout || '') || a.checkout <= a.checkin) return { eroare: 'Date invalide' }
       const ore = Math.min(720, Math.max(1, Math.round(Number(a.ore) || 4)))
       const ov = await suprapuneri(apt.id, a.checkin, a.checkout)
+      if (numeFals(a.nume_client)) a.nume_client = ''
       const n = nopti(a.checkin, a.checkout), pers = Number(a.persoane) || null, pret = Number(a.pret_total) || null, mon = monedaArg(a.moneda) || 'RON'
       const av: string[] = []
       if (ov.length) av.push(`Apartamentul e OCUPAT: ${ov.map((o: any) => `${curat(o.nume_client)} (${o.data_checkin}→${o.data_checkout})`).join('; ')}`)
@@ -731,10 +733,14 @@ F0. DUBLURI: o factură atașată marcată „⚠ EXISTĂ DEJA ÎN SISTEM” NU 
 F3. Factură atașată (vezi FACTURI ATAȘATE mai jos; cele „ATAȘATE ACUM” sunt din mesajul curent) → câte un propune_factura_noua pentru FIECARE (în afară de cele care există deja — vezi F0) (fisier = numărul ei), fără alte întrebări: apartamentul din mesajul utilizatorului are prioritate; altfel lasă gol (se folosește potrivirea automată, iar dacă lipsește, utilizatorul îl alege în card). platita = true doar dacă spune că e plătită / achitată / „am plătit-o”; altfel de plată. Spune pe scurt ce ai citit (furnizor, sumă, scadență, apartament) și că se poate corecta în card înainte de „Confirmă”. Dacă nu s-a putut citi, cere suma și scadența sau o poză mai clară. O factură poate fi și dictată fără fișier (furnizor, sumă, scadență, apartament).
 F4. Reamintirile la scadență sunt AUTOMATE pentru orice factură de plată (dimineața cu 3 zile înainte și în ziua scadenței; lunea și restantele) — spune asta când salvezi una de plată; nu programa tu reamintiri, decât dacă utilizatorul cere explicit altă zi (programeaza_reamintire).
 F6. Dacă utilizatorul cere totuși o REZERVARE (ex. „rezervare L88 - 1 noapte - 2 oaspeți - 120 RON, azi”), NU face task: folosește propune_rezervare_noua (are nevoie de numele clientului — dacă lipsește, întreabă-l scurt) sau propune_rezervare_temporara dacă e limitată în timp („4 ore”, „ține-o”, „până plătește”).
+F7. Dacă o imagine atașată NU e o factură (buletin / carte de identitate, pașaport, captură Airbnb / Booking, mesajul unui oaspete) — o vezi direct în mesaj — NU o propui ca factură (nici cu propune_factura_noua, chiar dacă la FACTURI ATAȘATE apare citită ciudat sau cu eroare) și o folosești ca la rezervări: din buletin numele complet (Nume + Prenume, ex. „POPESCU ANA-MARIA” → „Popescu Ana-Maria”), din captură numele, datele, suma. Numele clientului nu e niciodată „necunoscut”: îl citești din document sau întrebi.
 F5. Sumele în lei cu separator de mii, datele ca „16 nov.”. Nu inventa facturi, sume sau scadențe — doar din unelte / din factură.
 FACTURI ATAȘATE ÎN CONVERSAȚIE:
 ${lst || '(niciuna)'}`
 }
+
+// nume-substitut pe care modelul le pune când nu știe numele („necunoscut”, „Client necunoscut”, „unknown”, „-”, „?”)
+const numeFals = (v: any) => /^\s*(client(ul)?\s+)?(necunoscut|nespecificat|anonim|unknown|n\/?a|guest|oaspete|client|[-—?.]+)\s*$/i.test(String(v ?? ''))
 
 async function apelOpenAI(body: any) {
   const trimite = (model: string) => fetch(OPENAI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` }, body: JSON.stringify({ ...body, model }) })
