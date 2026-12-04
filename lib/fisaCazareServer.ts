@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import type { Fisa } from '@/lib/fisaCazare'
+import { clientFacturaDinFisa, type Fisa } from '@/lib/fisaCazare'
 
 // Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
 // Tabelul fise_cazare (o fișă pe rezervare). Cu FISA_DEMO=1 (doar local, pentru probă) fișele stau în memoria
@@ -48,6 +48,24 @@ export async function salveazaFisa(rezId: string, f: Fisa): Promise<string | nul
   if (DEMO) { mem.set(rezId, { ...mem.get(rezId), date: f, completata_la }); return null }
   const { error } = await supabase.from('fise_cazare').upsert({ rezervare_id: rezId, date: f, completata_la }, { onConflict: 'rezervare_id' })
   return error ? error.message : null
+}
+
+// factura pe firmă aleasă în fișă -> datele de facturare ale rezervării (setari client_factura_<id>, pj: true), ca factura
+// să se emită pe PJ chiar dacă rezervarea e pe o persoană fizică. Nu atingem o rezervare deja facturată; „umbrela” (firmă
+// cu alt oaspete principal, Update 348) se păstrează. În proba locală (FISA_DEMO) doar se întoarce ce s-ar scrie.
+export async function salveazaFacturaPJ(rezId: string, f: Fisa): Promise<{ scris: boolean; motiv?: string; client?: any }> {
+  if (!f.pj || !f.firma) return { scris: false, motiv: 'pf' }
+  const nou = clientFacturaDinFisa(f.firma)
+  if (DEMO) { mem.set(rezId, { ...(mem.get(rezId) as any), client_factura_demo: nou }); return { scris: false, motiv: 'demo', client: nou } }
+  const [{ data: r }, { data: v }] = await Promise.all([
+    supabase.from('rezervari').select('factura_numar').eq('id', rezId).maybeSingle(),
+    supabase.from('setari').select('valoare').eq('cheie', `client_factura_${rezId}`).maybeSingle(),
+  ])
+  if (r?.factura_numar) return { scris: false, motiv: 'facturata' }
+  let vechi: any = {}; try { vechi = JSON.parse(v?.valoare || '{}') || {} } catch {}
+  const client = { ...nou, ...(vechi.umbrela ? { umbrela: true } : {}) }
+  const { error } = await supabase.from('setari').upsert({ cheie: `client_factura_${rezId}`, valoare: JSON.stringify(client) }, { onConflict: 'cheie' })
+  return error ? { scris: false, motiv: error.message } : { scris: true, client }
 }
 
 export function stergeFisaDemo(rezId: string) { if (DEMO) mem.delete(rezId) }

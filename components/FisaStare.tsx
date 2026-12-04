@@ -47,6 +47,7 @@ export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boo
       {vezi && s.completata_la && (
         <div data-fisa-date style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', fontSize: 13, padding: '8px 2px 2px', borderTop: '1px solid rgba(255,255,255,.08)' }}>
           {[['Nume', `${d.nume || ''} ${d.prenume || ''}`], ['Domiciliu', [d.adresa, d.localitate, d.tara_domiciliu].filter(Boolean).join(', ')], ['CNP / act', d.cnp], ['Scop', SCOP[d.scop] || d.scop],
+            ['Factură', d.pj && d.firma ? `pe firmă: ${d.firma.denumire || ''} · CUI ${d.firma.cui || ''}${d.firma.localitate ? ` · ${d.firma.localitate}` : ''}` : 'persoană fizică'],
             ...(d.din_act ? [['Din poza actului', [d.din_act.tip_act === 'pasaport' ? 'Pașaport' : 'Buletin', [d.din_act.serie, d.din_act.numar].filter(Boolean).join(' '), d.din_act.tara, d.din_act.data_nasterii && `născut(ă) ${d.din_act.data_nasterii.split('-').reverse().join('.')}`].filter(Boolean).join(' · ')]] : [])]
             .map(([k, v]) => <Fragment key={k}><span style={{ color: 'rgba(234,244,255,.55)' }}>{k}</span><span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{v || '—'}</span></Fragment>)}
         </div>

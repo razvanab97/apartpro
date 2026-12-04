@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useRef, useState } from 'react'
-import { fisaGoala, valideazaFisa, eRomania, type Fisa, type Erori } from '@/lib/fisaCazare'
+import { fisaGoala, firmaGoala, valideazaFisa, eRomania, cuiCurat, type Fisa, type FirmaFisa, type Erori } from '@/lib/fisaCazare'
 
 // Pasul 1 din linkul personal al rezervării: fișa de cazare (RO / EN), în stilul ghidului de check-in.
 // După trimiterea fișei valide pagina se reîncarcă și serverul arată ghidul cu datele de acces (pasul 2).
@@ -81,11 +81,19 @@ const X = {
   ro: { nopti: (n: number) => n === 1 ? '1 noapte' : `${n} nopți`, rapid: 'Cel mai rapid', manual: 'sau completați manual', fisa: 'Fișa de cazare',
     legalScurt: 'Datele sunt cerute de lege pentru evidența turiștilor și pentru factură — toate rezervările se facturează, chiar dacă nu aveți nevoie de factură.',
     chips: ['📋 Evidența turiștilor', '🧾 Facturare', '🔒 GDPR'], detalii: 'Detalii legale', ascunde: 'Ascunde detaliile',
-    progres: (a: number, b: number) => a === b ? 'Gata de trimis' : `${a} din ${b} completate`, scopSub: 'Alegeți una', s1: 'Datele dumneavoastră', s3: 'Scopul călătoriei', acordT: 'Confirmare' },
+    progres: (a: number, b: number) => a === b ? 'Gata de trimis' : `${a} din ${b} completate`, scopSub: 'Alegeți una', s1: 'Datele dumneavoastră', s3: 'Scopul călătoriei', acordT: 'Confirmare',
+    fact: 'Factura', pf: 'Persoană fizică', pfSub: 'pe numele meu', pj: 'Persoană juridică', pjSub: 'pe firmă (CUI)', cui: 'CUI firmă', cuiSub: 'Cu sau fără RO — completăm restul de la ANAF.', cauta: 'Caută',
+    cautand: 'Caut…', gasita: '✓ Firma găsită la ANAF — verificați datele.', denumire: 'Denumirea firmei', regCom: 'Nr. Reg. Comerțului', locF: 'Localitatea sediului', judF: 'Județul', adrF: 'Adresa sediului',
+    errCui: 'CUI invalid', pjNota: 'Factura se emite pe firmă; datele dumneavoastră de mai sus rămân pentru fișa de cazare (obligatorie prin lege).',
+    inactiva: 'Atenție: firma apare inactivă la ANAF.', radiata: 'Atenție: firma apare radiată la ANAF.' },
   en: { nopti: (n: number) => n === 1 ? '1 night' : `${n} nights`, rapid: 'Fastest', manual: 'or fill in manually', fisa: 'Registration form',
     legalScurt: 'These details are required by law for the guest register and for your invoice — every booking is invoiced, even if you do not need one.',
     chips: ['📋 Guest register', '🧾 Invoicing', '🔒 GDPR'], detalii: 'Legal details', ascunde: 'Hide details',
-    progres: (a: number, b: number) => a === b ? 'Ready to submit' : `${a} of ${b} completed`, scopSub: 'Choose one', s1: 'Your details', s3: 'Purpose of travel', acordT: 'Confirmation' },
+    progres: (a: number, b: number) => a === b ? 'Ready to submit' : `${a} of ${b} completed`, scopSub: 'Choose one', s1: 'Your details', s3: 'Purpose of travel', acordT: 'Confirmation',
+    fact: 'Invoice', pf: 'Individual', pfSub: 'in my name', pj: 'Company', pjSub: 'Romanian company (CUI)', cui: 'Company tax ID (CUI)', cuiSub: 'With or without RO — we fill in the rest from ANAF.', cauta: 'Search',
+    cautand: 'Searching…', gasita: '✓ Company found at ANAF — please check the details.', denumire: 'Company name', regCom: 'Trade register no.', locF: 'City (registered office)', judF: 'County', adrF: 'Registered office address',
+    errCui: 'Invalid tax ID', pjNota: 'The invoice is issued to the company; your details above are still needed for the registration form (required by law).',
+    inactiva: 'Note: the company is listed as inactive at ANAF.', radiata: 'Note: the company is listed as deregistered at ANAF.' },
 }
 
 const CSS = `
@@ -160,6 +168,15 @@ const CSS = `
 .fc-seg button{padding:13px 6px;border-radius:14px;border:1.5px solid var(--line2);background:var(--field);color:var(--dim);font:700 14px/1.2 var(--body);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}
 .fc-seg button span{font-size:20px;line-height:1}
 .fc-seg button[aria-pressed="true"]{border-color:var(--acc);background:var(--accs);color:var(--ink)}
+.fc-seg.two{grid-template-columns:1fr 1fr}
+.fc-seg button small{font-size:11.5px;font-weight:600;color:var(--faint)}
+.fc-pj{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.fc-cui{display:flex;gap:8px}
+.fc-cui input{flex:1}
+.fc-cui button{flex-shrink:0;padding:0 18px;border-radius:14px;border:1.5px solid var(--acc);background:var(--accs);color:var(--ink);font:700 14.5px/1 var(--body);cursor:pointer}
+.fc-cui button:disabled{opacity:.6;cursor:wait}
+.fc-note{font-size:12.5px;font-weight:600;color:var(--dim);line-height:1.45}
+.fc-note.ok{color:var(--green)}.fc-note.warn{color:#ffcf6b}.fc-note.bad{color:var(--red)}
 .fc-acord{display:flex!important;flex-direction:row!important;gap:12px!important;align-items:flex-start;cursor:pointer;font-weight:600;font-size:14.5px;line-height:1.45;color:var(--ink)}
 .fc-acord input{width:22px;height:22px;flex-shrink:0;margin-top:1px;accent-color:var(--acc);-webkit-appearance:auto;appearance:auto;padding:0}
 .fc-acord.err span{color:var(--red)}
@@ -200,13 +217,32 @@ export default function FisaCazareForm(p: P) {
   const [stare, setStare] = useState<'' | 'scan' | 'trimit'>('')
   const [mesaj, setMesaj] = useState<{ ok: boolean; t: string } | null>(null)
   const fis = useRef<HTMLInputElement>(null)
+  const [anaf, setAnaf] = useState<{ t: string; c: 'ok' | 'warn' | 'bad' } | null>(null)
+  const [caut, setCaut] = useState(false)
+  const firma = f.firma || firmaGoala()
+  const setFirma = (k: keyof FirmaFisa, v: any) => setF(o => ({ ...o, firma: { ...(o.firma || firmaGoala()), [k]: v } }))
   const err: Erori = useMemo(() => incercat ? valideazaFisa(f) : {}, [f, incercat])
   const roman = eRomania(f.tara_domiciliu)
   const set = <K extends keyof Fisa>(k: K, v: Fisa[K]) => setF(o => ({ ...o, [k]: v }))
   // progresul: câmpurile obligatorii completate corect + acordul
-  const toate = valideazaFisa(f), CHEI = ['nume', 'prenume', 'cnp', 'tara_domiciliu', 'localitate', 'adresa', 'acord'] as const
+  const toate = valideazaFisa(f), CHEI: (keyof Erori)[] = ['nume', 'prenume', 'cnp', 'tara_domiciliu', 'localitate', 'adresa', ...(f.pj ? ['cui', 'denumire_firma', 'localitate_firma'] as const : []), 'acord']
   const gata = CHEI.filter(k => !toate[k]).length
-  const okSec = (ks: readonly (keyof Fisa)[]) => ks.every(k => !toate[k])
+  const okSec = (ks: readonly (keyof Erori)[]) => ks.every(k => !toate[k])
+
+  // factură pe firmă: CUI -> datele firmei de la ANAF (prin linkul rezervării)
+  async function cautaFirma() {
+    const cui = cuiCurat(firma.cui)
+    if (!/^\d{2,10}$/.test(cui)) { setAnaf({ t: x.errCui, c: 'bad' }); return }
+    setCaut(true); setAnaf(null)
+    try {
+      const r = await fetch(`/api/fisa/${p.token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cui }) }).then(y => y.json())
+      if (!r.ok) { setAnaf({ t: r.eroare || 'Eroare', c: 'bad' }); return }
+      const o = r.firma || {}
+      setF(v => ({ ...v, firma: { cui: o.cui || cui, denumire: o.firma || '', regCom: o.regCom || '', platitorTva: !!o.platitorTva, judet: o.judet || '', localitate: o.localitate || '', adresa: o.adresa || '' } }))
+      setAnaf(o.radiata ? { t: x.radiata, c: 'warn' } : o.inactiva ? { t: x.inactiva, c: 'warn' } : { t: x.gasita, c: 'ok' })
+    } catch { setAnaf({ t: l === 'ro' ? 'Fără conexiune — completați manual.' : 'No connection — please fill in manually.', c: 'bad' }) }
+    finally { setCaut(false) }
+  }
 
   async function scaneaza(file: File) {
     setStare('scan'); setMesaj(null)
@@ -253,7 +289,7 @@ export default function FisaCazareForm(p: P) {
     setStare('')
   }
 
-  const Camp = ({ k, label, w, children, msg, sub }: { k: keyof Fisa; label: string; w?: boolean; children: React.ReactNode; msg?: string; sub?: string }) => (
+  const Camp = ({ k, label, w, children, msg, sub }: { k: keyof Erori; label: string; w?: boolean; children: React.ReactNode; msg?: string; sub?: string }) => (
     <label className={(w ? 'w ' : '') + (err[k] ? 'err' : '')}><b>{label}</b>{children}{err[k] && <span className="msg">{msg || t.obl}</span>}{sub && !err[k] && <span className="sub">{sub}</span>}</label>
   )
   const inp = (k: keyof Fisa, extra: Record<string, any> = {}) => (
@@ -325,14 +361,40 @@ export default function FisaCazareForm(p: P) {
               {Camp({ k: 'adresa', label: t.adr, w: true, children: inp('adresa', { autoComplete: 'street-address' }) })}
             </div>
           </div>
+          <div className="fc-sec" data-fisa-factura>
+            <h2>{nrSec(3, !f.pj || okSec(['cui', 'denumire_firma', 'localitate_firma']))}{x.fact}</h2>
+            <div className="fc-seg two" role="group" aria-label={x.fact}>
+              <button type="button" data-fisa-pf aria-pressed={!f.pj} onClick={() => setF(o => ({ ...o, pj: false }))}><span aria-hidden>👤</span>{x.pf}<small>{x.pfSub}</small></button>
+              <button type="button" data-fisa-pj aria-pressed={!!f.pj} onClick={() => setF(o => ({ ...o, pj: true, firma: o.firma || firmaGoala() }))}><span aria-hidden>🏢</span>{x.pj}<small>{x.pjSub}</small></button>
+            </div>
+            {f.pj && (
+              <div className="fc-pj">
+                {Camp({ k: 'cui', label: x.cui, msg: x.errCui, sub: x.cuiSub, children: (
+                  <span className="fc-cui">
+                    <input data-fisa-cui value={firma.cui} inputMode="text" autoCapitalize="characters" autoComplete="off" className="mono" maxLength={14} placeholder="RO12345678"
+                      onChange={e => { setFirma('cui', e.target.value); setAnaf(null) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void cautaFirma() } }} />
+                    <button type="button" data-fisa-cui-cauta disabled={caut} onClick={() => void cautaFirma()}>{caut ? x.cautand : x.cauta}</button>
+                  </span>) })}
+                {anaf && <div className={'fc-note ' + anaf.c} data-fisa-anaf role="status">{anaf.t}</div>}
+                <div className="fc-grid">
+                  {Camp({ k: 'denumire_firma', label: x.denumire, w: true, children: <input data-fisa-firma value={firma.denumire} onChange={e => setFirma('denumire', e.target.value)} autoComplete="organization" /> })}
+                  {Camp({ k: 'localitate_firma', label: x.locF, children: <input value={firma.localitate} onChange={e => setFirma('localitate', e.target.value)} /> })}
+                  <label><b>{x.judF}</b><input value={firma.judet} onChange={e => setFirma('judet', e.target.value)} /></label>
+                  <label className="w"><b>{x.adrF}</b><input value={firma.adresa} onChange={e => setFirma('adresa', e.target.value)} /></label>
+                  <label className="w"><b>{x.regCom}</b><input value={firma.regCom} onChange={e => setFirma('regCom', e.target.value)} className="mono" autoComplete="off" /></label>
+                </div>
+                <div className="fc-note">{x.pjNota}</div>
+              </div>
+            )}
+          </div>
           <div className="fc-sec">
-            <h2>{nrSec(3, true)}{x.s3}</h2>
+            <h2>{nrSec(4, true)}{x.s3}</h2>
             <div className="fc-seg" role="group" aria-label={t.scop}>
               {(['turism', 'afaceri', 'altul'] as const).map(y => <button key={y} type="button" aria-pressed={f.scop === y} onClick={() => set('scop', y)}><span aria-hidden>{y === 'turism' ? '🏖️' : y === 'afaceri' ? '💼' : '✳️'}</span>{t[y]}</button>)}
             </div>
           </div>
           <div className="fc-sec">
-            <h2>{nrSec(4, f.acord)}{x.acordT}</h2>
+            <h2>{nrSec(5, f.acord)}{x.acordT}</h2>
             <label className={'fc-acord' + (err.acord ? ' err' : '')}>
               <input type="checkbox" checked={f.acord} onChange={e => set('acord', e.target.checked)} />
               <span>{t.acord}</span>
@@ -343,7 +405,7 @@ export default function FisaCazareForm(p: P) {
         <a className="fc-help" href={wa} target="_blank" rel="noopener noreferrer">💬 <u>{t.ajutor}</u> · <span>{p.telefon}</span></a>
 
         <div className="fc-bar">
-          {mesaj && <div className={'fc-alert' + (mesaj.ok ? ' fc-ok' : '')} role="status">{mesaj.t}</div>}
+          {mesaj && !(mesaj.t === t.lipsa && gata === CHEI.length) && <div className={'fc-alert' + (mesaj.ok ? ' fc-ok' : '')} role="status">{mesaj.t}</div>}
           <div className={'fc-prog' + (gata === CHEI.length ? ' gata' : '')}><span>{x.progres(gata, CHEI.length)}</span><span className="tr"><i style={{ width: `${Math.round(gata / CHEI.length * 100)}%` }} /></span></div>
           <button type="button" className="fc-go" disabled={!!stare} onClick={trimite}>{stare === 'trimit' ? t.trimit : t.trimite}</button>
         </div>

@@ -72,6 +72,8 @@ export function propune(r: any, salvat: ClientFactura | null, invatate: Invatat[
   if (!client) probleme.push('lipsește domiciliul clientului')
   if (r.moneda && r.moneda !== 'RON') verifica.push(`suma e în ${r.moneda}`)
   if (sursa === 'nume') verifica.push('domiciliu luat după nume — verifică dacă e aceeași persoană')
+  // firma aleasă de oaspete la o altă rezervare (de ex. din fișa de cazare) nu se presupune în tăcere și pentru asta
+  if (sursa !== 'salvat' && client?.pj) verifica.push(`factură pe firmă (${client.firma || 'CUI ' + client.cui}) luată de la altă rezervare — verifică`)
   const taraTelefon = taraDinTelefon(r.telefon_client)
   if (client && taraTelefon && !eRomaniaT(client.tara) !== (taraTelefon !== 'Romania') && sursa !== 'salvat') verifica.push(`telefonul e din ${taraTelefon}`)
   if (client) client = { ...client, tara: taraOblio(client.tara || '') }

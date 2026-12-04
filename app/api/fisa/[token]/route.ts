@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
-import { rezervareDinToken, salveazaFisa } from '@/lib/fisaCazareServer'
+import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ } from '@/lib/fisaCazareServer'
+import { GET as firmaAnaf } from '@/app/api/firma/route'
 import { POST as scanCi } from '@/app/api/scan-ci/route'
 
 // Fișa de cazare de pe linkul personal al rezervării (/c/<token>): salvarea fișei și scanarea actului.
@@ -31,10 +32,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     return NextResponse.json({ ok: true, act: rest }, { headers: fara })
   }
 
+  // factură pe firmă: datele firmei după CUI (ANAF), prin linkul rezervării (/api/firma nu e deschis pe adresa oaspeților)
+  if (typeof corp?.cui === 'string') {
+    const u = new URL('/api/firma', req.url); u.searchParams.set('cui', corp.cui.slice(0, 20))
+    const r = await firmaAnaf(new NextRequest(u))
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) return NextResponse.json({ ok: false, eroare: d?.error || 'Căutarea a eșuat' }, { headers: fara })
+    return NextResponse.json({ ok: true, firma: d }, { headers: fara })
+  }
+
   const f = curataFisa(corp?.fisa)
   const e = valideazaFisa(f)
   if (Object.keys(e).length) return NextResponse.json({ ok: false, eroare: 'Fișa nu e completă', campuri: Object.keys(e) }, { status: 400, headers: fara })
   const err = await salveazaFisa(rez.id, f)
   if (err) return NextResponse.json({ ok: false, eroare: 'Nu am putut salva fișa — scrieți-ne pe WhatsApp' }, { status: 500, headers: fara })
+  if (f.pj) await salveazaFacturaPJ(rez.id, f).catch(() => null)
   return NextResponse.json({ ok: true }, { headers: fara })
 }

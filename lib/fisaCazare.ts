@@ -14,7 +14,14 @@ export type Fisa = {
   scop: 'turism' | 'afaceri' | 'altul'; acord: boolean
   // cerut direct: „dacă se face poza, se salvează și restul datelor” - tot ce s-a citit de pe act, chiar dacă formularul nu cere
   din_act?: DinAct
+  // cerut direct: „să selecteze factura PJ și să pună CUI” + „în sistem factura să se facă pe PJ, nu pe PF, chiar dacă
+  // rezervarea e pe PF” -> la salvare firma se scrie și în setari client_factura_<rezervare> (pj: true)
+  pj?: boolean
+  firma?: FirmaFisa
 }
+export type FirmaFisa = { cui: string; denumire: string; regCom: string; platitorTva: boolean; judet: string; localitate: string; adresa: string }
+export const firmaGoala = (): FirmaFisa => ({ cui: '', denumire: '', regCom: '', platitorTva: false, judet: '', localitate: '', adresa: '' })
+export const cuiCurat = (v: string) => String(v || '').toUpperCase().replace(/^\s*RO/, '').replace(/\D/g, '')
 export type DinAct = { tip_act: string; serie: string; numar: string; tara: string; cnp: string; data_nasterii: string; judet: string; localitate: string; strada: string; nume: string; citit_la: string }
 
 // data nașterii din CNP (1/2 = 1900, 5/6 = 2000, 3/4 = 1800)
@@ -31,13 +38,18 @@ const fd = (x: string) => x.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, 
 // domiciliu în România (sau țara necompletată încă) -> se cere CNP-ul
 export const eRomania = (tara: string) => !fd(tara) || /^(romania|ro|rou)$/.test(fd(tara))
 
-export type Erori = Partial<Record<keyof Fisa, true>>
+export type Erori = Partial<Record<keyof Fisa | 'cui' | 'denumire_firma' | 'localitate_firma', true>>
 
 export function valideazaFisa(f: Fisa): Erori {
   const e: Erori = {}
   ;(['nume', 'prenume', 'tara_domiciliu', 'localitate', 'adresa', 'cnp'] as const).forEach(k => { if (!String(f[k] ?? '').trim()) e[k] = true })
   if (f.cnp.trim() && (eRomania(f.tara_domiciliu) ? !cnpValid(f.cnp) : !/^[A-Za-z0-9]{5,14}$/.test(f.cnp.replace(/\s/g, '')))) e.cnp = true
   if (!f.acord) e.acord = true
+  if (f.pj) {
+    if (!/^\d{2,10}$/.test(cuiCurat(f.firma?.cui || ''))) e.cui = true
+    if (!String(f.firma?.denumire || '').trim()) e.denumire_firma = true
+    if (!String(f.firma?.localitate || '').trim()) e.localitate_firma = true
+  }
   return e
 }
 
@@ -48,8 +60,14 @@ export function curataFisa(x: any): Fisa {
   return { nume: s(x?.nume, 80), prenume: s(x?.prenume, 80), tara_domiciliu: tara, localitate: s(x?.localitate), adresa: s(x?.adresa, 200),
     cnp: eRomania(tara) ? s(x?.cnp, 20).replace(/\D/g, '') : s(x?.cnp, 20).replace(/\s/g, '').toUpperCase(),
     scop: ['turism', 'afaceri', 'altul'].includes(x?.scop) ? x.scop : 'turism', acord: x?.acord === true,
-    ...(x?.din_act && typeof x.din_act === 'object' ? { din_act: curataDinAct(x.din_act) } : {}) }
+    ...(x?.din_act && typeof x.din_act === 'object' ? { din_act: curataDinAct(x.din_act) } : {}),
+    ...(x?.pj === true ? { pj: true, firma: { cui: cuiCurat(x?.firma?.cui), denumire: s(x?.firma?.denumire, 160), regCom: s(x?.firma?.regCom, 40), platitorTva: x?.firma?.platitorTva === true,
+      judet: s(x?.firma?.judet, 60), localitate: s(x?.firma?.localitate, 80), adresa: s(x?.firma?.adresa, 200) } } : {}) }
 }
+
+// firma din fișă -> datele de facturare ale rezervării (același format ca setari client_factura_<id>, folosit la emitere)
+export const clientFacturaDinFisa = (f: FirmaFisa) => ({ tara: 'Romania', judet: f.judet, localitate: f.localitate, adresa: f.adresa,
+  pj: true, cui: f.cui, firma: f.denumire, regCom: f.regCom, platitorTva: f.platitorTva, din_fisa: true })
 
 export function curataDinAct(a: any): DinAct {
   const s = (v: any, n = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
