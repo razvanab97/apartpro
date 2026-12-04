@@ -9,6 +9,7 @@ import { marcheazaEliberat, anuleazaEliberat } from '@/lib/eliberare'
 import { CHEIE_MENTENANTA, parseMentenanta, type Mentenanta } from '@/lib/mentenanta'
 import { textMultumireImplicit, VARIANTE_MULTUMIRE, alegeVariantaMultumire, MSG_RECENZIE_FB, marcheazaMesajZi } from '@/lib/sugestii'
 import { majuscule } from '@/lib/actIdentitate'
+import PragZilnic from '@/components/PragZilnic'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
 import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, ETICHETA_DUO, colSalvare, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
@@ -719,6 +720,7 @@ export default function Agent() {
             <button onClick={() => setOpen(false)} title="Închide" style={{ ...btn('transparent', 'rgba(214,228,244,0.75)', 'rgba(159,215,255,0.2)'), padding: 7 }}><X size={14} /></button>
           </div>
 
+          <PragZilnic />
           <div data-agent-moduri style={{ display: 'flex', gap: 4, padding: '7px 14px', borderBottom: '1px solid rgba(124,155,255,0.15)', background: 'rgba(10,19,34,0.9)' }}>
             {([['general', 'General', Sparkles], ['facturi', 'Facturi', Receipt]] as [Mod, string, any][]).map(([k, l, Ic]) => { const a = mod === k
               return <button key={k} data-agent-mod={k} aria-pressed={a} onClick={() => schimbaMod(k)} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px', borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
