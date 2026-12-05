@@ -4,6 +4,8 @@
 // (domiciliu salvat sau invatat dupa telefon / nume, suma, data emiterii); cele complete se emit toate dintr-un click,
 // in ordinea datelor (seria RH trebuie sa fie cronologica). Ce lipseste se completeaza o data in rezervare - si se invata.
 import { useEffect, useMemo, useState } from 'react'
+import { useSectiuneDeschisa } from '@/lib/sectiuneStransa'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { aziRo, CHEIE_DATA_EMITERE, deschideTabRezervare, type ClientFactura } from '@/components/RezervareModal'
 import { propune, normTel, normNume, ZILE_DUPA_CHECKOUT, type Invatat, type Propunere } from '@/lib/invatareFactura'
@@ -27,7 +29,7 @@ export default function FacturiGata({ rezervari, modalDeschis, onDeschide, onRel
   const [stari, setStari] = useState<Record<string, Stare>>({})
   const [confirm, setConfirm] = useState(false)
   const [emit, setEmit] = useState(false)
-  const [deschis, setDeschis] = useState(true)
+  const [deschis, comutaDeschis] = useSectiuneDeschisa('facturi_airbnb_gata')
   const [viitoare, setViitoare] = useState(false)
   const [rezultat, setRezultat] = useState(rezultatLot)
 
@@ -115,11 +117,12 @@ export default function FacturiGata({ rezervari, modalDeschis, onDeschide, onRel
 
   return (
     <div data-facturi-gata className="bg-[#161b27] border border-[#2a3350] rounded-[14px] overflow-hidden mb-5">
-      <button type="button" onClick={() => setDeschis(d => !d)} style={{ width: '100%', padding: '14px 18px', borderBottom: deschis ? '1px solid #2a3350' : 'none', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+      <button type="button" data-facturi-gata-comuta aria-expanded={deschis} onClick={comutaDeschis} title={deschis ? 'Restrânge' : 'Extinde'} style={{ width: '100%', padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'none', border: 'none', borderBottom: deschis ? '1px solid #2a3350' : 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
         <span style={{ fontSize: 14, fontWeight: 700, color: '#E8F4FF' }}>🧾 Facturi Airbnb gata de emis</span>
         <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(34,197,94,0.12)', color: '#4ADE80', border: '1px solid rgba(34,197,94,0.25)', fontWeight: 600 }}>{pregatite.length} pregătite</span>
         {deCompletat.length > 0 && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(251,191,36,0.12)', color: '#FBBF24', border: '1px solid rgba(251,191,36,0.25)', fontWeight: 600 }}>{deCompletat.length} de completat</span>}
         <span style={{ fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' }}>la {ZILE_DUPA_CHECKOUT} zile după check-out · {ultima.stare === 'ok' ? (ultima.numar ? `ultima: ${ultima.numar} din ${zz(ultima.data!)}` : 'nicio factură RH încă') : ultima.stare === 'incarc' ? 'verific ultima factură RH…' : 'ultima factură RH nu s-a putut citi'}</span>
+        <span aria-hidden style={{ display: 'inline-flex' }}>{deschis ? <ChevronUp size={15} color="#7BC8FF" /> : <ChevronDown size={15} color="#7BC8FF" />}</span>
       </button>
       {deschis && (
         <div style={{ padding: '12px 18px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>

@@ -7,6 +7,7 @@ import { Button, Badge, CanalBadge, EmptyState, PageLoading, Toast, useToast, Co
 import { Plus, CalendarCheck, Edit2, Trash2, ChevronDown, ChevronUp, MessageCircle } from 'lucide-react'
 import RezervareModal, { deschideTabRezervare } from '@/components/RezervareModal'
 import FacturaManuala from '@/components/FacturaManuala'
+import { useSectiuneDeschisa } from '@/lib/sectiuneStransa'
 import FacturiGata from '@/components/FacturiGata'
 import ImportAirbnb from '@/components/ImportAirbnb'
 import CoadaFacturare from '@/components/CoadaFacturare'
@@ -63,6 +64,7 @@ export default function RezervariPage() {
   const [searchNume, setSearchNume] = useState('')
   // factura fara rezervare (cautare fara rezultat → „Generează factură”), cu textul cautat ca punct de plecare
   const [facturaManuala, setFacturaManuala] = useState<string | null>(null)
+  const [deFacturatDeschis, comutaDeFacturat] = useSectiuneDeschisa('de_facturat')
   const [presetManuala, setPresetManuala] = useState<{ nume: string; cod: string; suma: number } | undefined>()
   const [importAirbnb, setImportAirbnb] = useState(false)
   const reincarcaLaInchidere = useRef(false)
@@ -397,11 +399,13 @@ export default function RezervariPage() {
         {/* De facturat, grupate pe lună */}
         {deFacturat.length > 0 && (
           <div className="mobile-hide bg-[#161b27] border border-[#2a3350] rounded-[14px] overflow-hidden mb-5">
-            <div style={{padding:'14px 18px',borderBottom:'1px solid #2a3350',display:'flex',alignItems:'center',gap:8}}>
+            <button type="button" data-de-facturat-comuta aria-expanded={deFacturatDeschis} onClick={comutaDeFacturat} title={deFacturatDeschis ? 'Restrânge' : 'Extinde'}
+              style={{width:'100%',padding:'14px 18px',background:'none',border:'none',borderBottom:deFacturatDeschis?'1px solid #2a3350':'none',display:'flex',alignItems:'center',gap:8,cursor:'pointer',textAlign:'left',fontFamily:'inherit'}}>
               <span style={{fontSize:14,fontWeight:700,color:'#E8F4FF'}}>📄 De facturat</span>
               <span style={{fontSize:11,padding:'2px 8px',borderRadius:6,background:'rgba(251,191,36,0.12)',color:'#FBBF24',border:'1px solid rgba(251,191,36,0.25)',fontWeight:600}}>{deFacturat.length}</span>
-            </div>
-            <div style={{padding:'12px 18px 16px'}}>
+              <span style={{marginLeft:'auto',display:'inline-flex'}}>{deFacturatDeschis ? <ChevronUp size={15} color="#7BC8FF"/> : <ChevronDown size={15} color="#7BC8FF"/>}</span>
+            </button>
+            {deFacturatDeschis && <div data-de-facturat-continut style={{padding:'12px 18px 16px'}}>
               {facturareGrupat.map(([luna, list]) => {
                 const [y,m] = luna.split('-')
                 const total = list.reduce((s,r)=>s+Number(inLei(r).suma_incasata||0),0)   // valuta -> lei
@@ -441,7 +445,7 @@ export default function RezervariPage() {
                   </div>
                 )
               })}
-            </div>
+            </div>}
           </div>
         )}
 
