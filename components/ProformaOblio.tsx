@@ -27,6 +27,9 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
   const [eroareFirme, setEroareFirme] = useState('')
   const [cif, setCif] = useState(''), [serie, setSerie] = useState(''), [tva, setTva] = useState(''), [data, setData] = useState(azi())
   const [lista, setLista] = useState<Proforma[]>([])
+  // restrânsă implicit (cerut direct: „zona de proformă să se restrângă și doar când apăsăm să se extindă”); proformele
+  // deja emise rămân la vedere (plătită / Transformă în factură)
+  const [extins, setExtins] = useState(false)
   const [etapa, setEtapa] = useState<'idle' | 'confirm' | 'trimit'>('idle')
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({})
   // „Transformă în factură” pe proforma i: seria de facturi + data, cu confirmare
@@ -171,6 +174,15 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
           {!facturaDinProforma && facturaRh && <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.55)' }}>Rezervarea are deja factura {facturaRh} — proformele nu se mai transformă în factură.</div>}
         </div>
       )}
+      {!extins ? (
+        <button type="button" data-proforma-extinde className="rz-btn" aria-expanded={false} onClick={() => setExtins(true)}
+          style={{ width: '100%', justifyContent: 'space-between', padding: '9px 12px', color: 'rgba(186,214,255,0.75)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><FileText size={14} /> {lista.length ? 'Emite altă proformă' : 'Emite proformă'}</span>
+          <span aria-hidden style={{ fontSize: 11 }}>▾</span>
+        </button>
+      ) : <>
+      <button type="button" data-proforma-restrange aria-expanded onClick={() => { setExtins(false); setEtapa('idle') }} disabled={etapa === 'trimit'}
+        style={{ background: 'none', border: 0, padding: 0, marginBottom: 8, color: 'rgba(186,214,255,0.6)', fontSize: 11.5, cursor: 'pointer', textDecoration: 'underline' }}>▴ Restrânge</button>
       {eroareFirme ? <div className="rz-msg rz-msg-err"><AlertTriangle size={13} /> {eroareFirme}</div>
         : !firme ? <div style={{ fontSize: 12, color: 'rgba(186,214,255,0.6)' }}><Loader2 size={12} className="rz-spin" /> Se încarcă firmele din Oblio…</div>
         : <>
@@ -205,6 +217,7 @@ export default function ProformaOblio({ rezervareId, activ, client, numeClient, 
           {motiv && <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.6)', marginTop: 6 }}>{motiv}</div>}
           {!motiv && etapa === 'idle' && <div style={{ fontSize: 11, color: 'rgba(186,214,255,0.5)', marginTop: 6 }}>Pentru: {catreCine} · {sumaText}</div>}
         </>}
+      </>}
       {msg.err && <div className="rz-msg rz-msg-err"><AlertTriangle size={13} /> {msg.err}</div>}
       {msg.ok && <div className="rz-msg" data-proforma-ok>{msg.ok}</div>}
     </div>
