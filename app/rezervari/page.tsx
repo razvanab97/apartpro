@@ -325,6 +325,9 @@ export default function RezervariPage() {
             <span className="mobile-hide" style={{display:'contents'}}>
               <Button variant="ghost" onClick={()=>setCoadaAirbnb(true)}>🧾 Facturare Airbnb{pendinteAirbnb ? ` · ${pendinteAirbnb}` : ''}</Button>
               <Button variant="ghost" onClick={()=>setImportAirbnb(true)}>📥 Raport Airbnb</Button>
+              {/* factura separată de o rezervare (cerut direct: „la fel cum avem secțiune de rezervare nouă, să avem și secțiune de
+                  facturare separată de o rezervare, în care trecem strict informațiile pentru factură și generăm factura”) */}
+              <span data-factura-noua style={{display:'contents'}}><Button variant="secondary" onClick={()=>{ setPresetManuala(undefined); setFacturaManuala('') }}>🧾 Factură nouă</Button></span>
             </span>
             <Button variant="primary" icon={<Plus size={15}/>} onClick={openNew}>Rezervare nouă</Button>
           </div>
