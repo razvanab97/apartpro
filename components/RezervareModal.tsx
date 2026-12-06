@@ -12,7 +12,8 @@ import DocumentConfirmare from '@/components/DocumentConfirmare'
 import ProformaOblio from '@/components/ProformaOblio'
 import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
 import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
-import { evenimente, sursaText, type IntrareIstoric } from '@/lib/istoricRezervare'
+import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
+import { clientDinFisa } from '@/lib/fisaFactura'
 import WhatsappRezervare from '@/components/WhatsappRezervare'
 import { CULOARE_OPTIUNI, CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
 
@@ -257,6 +258,10 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   const [umbrelaForm, setUmbrelaForm] = useState<{ nume: string; tel: string; eroare?: string } | null>(null)
   const [firmaStare, setFirmaStare] = useState<{ incarc?: boolean; eroare?: string; avert?: string }>({})
   const [altaTara, setAltaTara] = useState(false)   // tara scrisa de mana (nu e in lista)
+  // fișa de cazare a rezervării (/api/fisa-admin, doar citire): domiciliul trece în Factură, completarea apare în Istoric
+  const [fisaRez, setFisaRez] = useState<{ completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null } | null>(null)
+  const [clientIncarcat, setClientIncarcat] = useState(false)
+  const [dinFisa, setDinFisa] = useState(false)   // domiciliul tocmai a fost preluat din fișă (de verificat înainte de emitere)
   // datele de facturare ale clientului se salveaza la rezervare odata cu restul (cerut direct: „dacă am setat deja
   // informațiile de facturare, când dau salvează sau se închide pagina, să rămână salvate, să nu stau să reselectez”)
   const [clientSalvat, setClientSalvat] = useState(JSON.stringify(CLIENT_GOL))
@@ -297,6 +302,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
       setShowIncasat(Number(editing?.suma_incasata) > 0 && Number(editing?.suma_incasata) !== Number(editing?.valoare_bruta))
       setFactura({ etapa: 'idle' })
       setClientFact(CLIENT_GOL); setClientSalvat(JSON.stringify(CLIENT_GOL)); setAltaTara(false); setFirmaStare({}); setDataEmitere(aziRo()); setUmbrelaForm(null)
+      setFisaRez(null); setClientIncarcat(false); setDinFisa(false)
       setAuto({ stare: 'idle' })
       setTab('rezervare'); pretBaza.current = 0
     }
@@ -312,7 +318,9 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
     })
     // domiciliul clientului folosit data trecuta (se salveaza la emitere)
     supabase.from('setari').select('valoare').eq('cheie', `client_factura_${editing.id}`).maybeSingle().then(({ data }) => {
-      if (anulat || !data?.valoare) return
+      if (anulat) return
+      setClientIncarcat(true)
+      if (!data?.valoare) return
       try { const c0 = { ...CLIENT_GOL, ...JSON.parse(data.valoare) }, c = { ...c0, tara: taraOblio(String(c0.tara || '')) }; setClientFact(c); setClientSalvat(JSON.stringify(c)); setAltaTara(!!c.tara.trim() && !TARI.some(t => t.localeCompare(c.tara.trim(), 'ro', { sensitivity: 'base' }) === 0)) } catch { /* ignorat */ }
     })
     return () => { anulat = true }
@@ -327,6 +335,24 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
     })
     return () => { anulat = true }
   }, [open, editing?.id])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fisaTab = tab === 'factura' || tab === 'istoric'
+  useEffect(() => {
+    if (!open || !editing?.id) return
+    let viu = true
+    fetch(`/api/fisa-admin/${editing.id}`, { cache: 'no-store' }).then(r => r.json()).then(d => { if (viu && d?.ok && !d.oprit) setFisaRez(d) }).catch(() => {})
+    return () => { viu = false }
+  }, [open, editing?.id, fisaTab])
+  // domiciliul din fișă -> câmpurile de facturare, doar dacă sunt goale (nu peste ce s-a scris de mână / firmă) și factura nu e emisă;
+  // salvarea automată îl păstrează apoi la rezervare (client_factura_<id>), de unde îl iau și „Facturi gata de emis” / proforma
+  useEffect(() => {
+    const d = fisaRez?.completata_la ? fisaRez.date : null
+    if (!open || !editing?.id || !clientIncarcat || editing.factura_numar || !d || d.pj) return
+    if (clientFact.pj || clientFact.umbrela || clientFact.localitate.trim()) return
+    const c = clientDinFisa(d, loc => JUDETE.filter(j => localitatiJudet(j).some(l => l.localeCompare(loc, 'ro', { sensitivity: 'base' }) === 0)))
+    if (!c.localitate) return
+    setClientFact(x => ({ ...x, ...c })); setAltaTara(!TARI.some(t => t.localeCompare(c.tara, 'ro', { sensitivity: 'base' }) === 0)); setDinFisa(true)
+  }, [open, editing?.id, clientIncarcat, fisaRez])  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open || !editing?.id) { setIst({ stare: 'ok', intrari: [] }); return }
@@ -592,7 +618,13 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   }
 
   const numeApt = (id: any) => { const a: any = apartamente.find(x => x.id === id); return a ? (a.nota ? `${a.nota} · ${String(a.nume).replace(/\s*by AB HOMES\s*/i, '')}` : a.nume) : id ? 'alt apartament' : '—' }
-  const evIst = ist.stare === 'ok' ? evenimente(ist.intrari, numeApt, moneda) : []
+  // fișa de cazare în istoric (cerut direct: „la istoric să vedem și când s-a completat fișa de cazare, la ce oră, în ce zi”)
+  const evFisa: Eveniment[] = []
+  if (fisaRez?.completata_la) { const d = fisaRez.date || {}; evFisa.push({ la: fisaRez.completata_la, pana_la: fisaRez.completata_la, tip: 'fisa', sursa: 'fisa',
+    randuri: [{ icon: '📋', text: `Fișa de cazare completată de oaspete${d.pj && d.firma?.denumire ? ` · factură pe firmă: ${d.firma.denumire}` : ''}`, ton: 'bun' }] }) }
+  if (fisaRez?.fara_fisa && fisaRez.fara_fisa_la) evFisa.push({ la: fisaRez.fara_fisa_la, pana_la: fisaRez.fara_fisa_la, tip: 'fisa_urgenta', sursa: 'aplicatie',
+    randuri: [{ icon: '🔓', text: 'Acces fără fișă deblocat (urgență)', ton: 'neutru' }] })
+  const evIst = ist.stare === 'ok' ? [...evenimente(ist.intrari, numeApt, moneda), ...evFisa].sort((a, b) => Date.parse(b.la) - Date.parse(a.la)) : []
   const nrIst = evIst.filter(e => e.tip !== 'creata').length
 
   // ce fac Enter / Enter dublu cu starea de acum (efectul de taste citeste mereu valorile curente de aici)
@@ -1046,6 +1078,26 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 </div>
               )}
               {!editing.factura_numar && (<>
+                {fisaRez?.completata_la && fisaRez.date && !fisaRez.date.pj && !clientFact.pj && !clientFact.umbrela && (() => {
+                  const fc = clientDinFisa(fisaRez.date, loc => JUDETE.filter(j => localitatiJudet(j).some(l => l.localeCompare(loc, 'ro', { sensitivity: 'base' }) === 0)))
+                  const la = (x: string) => x.trim().toLowerCase()
+                  const egal = la(clientFact.localitate) === la(fc.localitate) && la(clientFact.tara) === la(fc.tara) && la(clientFact.adresa) === la(fc.adresa)
+                  return (
+                    <div data-fisa-factura style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.green}55`, background: 'rgba(34,197,94,0.06)', fontSize: 12.5, lineHeight: 1.5, color: C.text2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <b style={{ color: C.text }}>📋 Din fișa de cazare</b><span style={{ fontSize: 11, color: C.muted }}>completată {candIst(fisaRez.completata_la)}</span>
+                      </div>
+                      <div data-fisa-factura-adresa style={{ marginTop: 4 }}>{[fc.localitate, fc.judet, fc.tara].filter(Boolean).join(', ')}{fc.adresa ? ` · ${fc.adresa}` : ''}</div>
+                      <div data-fisa-factura-suma>De facturat: <b style={{ color: C.text }}>{fmt(deFacturat)} {editing.canal === 'airbnb' ? 'RON' : moneda}</b>{editing.canal === 'airbnb' && editing.cod_rezervare_platforma ? <> · rezervare <b className="rz-mono">{editing.cod_rezervare_platforma}</b></> : null}</div>
+                      <div style={{ marginTop: 6, fontSize: 11.5 }}>
+                        {egal
+                          ? <span data-fisa-factura-ok style={{ color: C.green }}>✓ {dinFisa ? 'Preluat automat mai jos' : 'Datele de facturare sunt cele din fișă'} — verifică și emite factura.</span>
+                          : <span data-fisa-factura-diferit style={{ color: C.amber }}>Datele de facturare de mai jos diferă de fișă. <button type="button" data-fisa-preia className="rz-sug" style={{ marginLeft: 4 }}
+                              onClick={() => { setFirmaStare({}); setClient({ ...fc, pj: false, cui: '', firma: '', regCom: '', platitorTva: false }); setAltaTara(!TARI.some(t => t.localeCompare(fc.tara, 'ro', { sensitivity: 'base' }) === 0)); setDinFisa(true) }}>Preia din fișă</button></span>}
+                      </div>
+                    </div>
+                  )
+                })()}
                 {editing.canal === 'airbnb' && (
                   <div data-client-factura style={{ marginBottom: 10 }}>
                     <div data-ultima-factura style={{ fontSize: 12, marginBottom: 10, padding: '8px 10px', borderRadius: 8, border: `1px solid ${ultimaFact.stare === 'eroare' ? C.amber : C.line}`, color: ultimaFact.stare === 'eroare' ? C.amber : C.muted, lineHeight: 1.45 }}>

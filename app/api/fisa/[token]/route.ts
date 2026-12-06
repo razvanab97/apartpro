@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
-import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ } from '@/lib/fisaCazareServer'
+import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF } from '@/lib/fisaCazareServer'
 import { GET as firmaAnaf } from '@/app/api/firma/route'
 import { POST as scanCi } from '@/app/api/scan-ci/route'
 
@@ -47,5 +47,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const err = await salveazaFisa(rez.id, f)
   if (err) return NextResponse.json({ ok: false, eroare: 'Nu am putut salva fișa — scrieți-ne pe WhatsApp' }, { status: 500, headers: fara })
   if (f.pj) await salveazaFacturaPJ(rez.id, f).catch(() => null)
+  else await salveazaFacturaPF(rez.id, f).catch(() => null)
   return NextResponse.json({ ok: true }, { headers: fara })
 }

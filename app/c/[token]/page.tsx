@@ -5,6 +5,7 @@ import { rezervareDinToken, citesteFisa, eDemoFisa, stergeFisaDemo, areDateAct, 
 import GhidPublicClient from '@/app/ghid/[cod]/GhidPublicClient'
 import FisaCazareForm from '@/components/FisaCazareForm'
 import { clientFacturaDinFisa } from '@/lib/fisaCazare'
+import { clientDinFisa } from '@/lib/fisaFactura'
 
 // Linkul personal al rezervării: întâi fișa de cazare, apoi ghidul cu datele de acces (cerut direct). Ghidul (cu
 // codurile) se trimite spre browser DOAR după ce fișa e completă - nu e doar ascuns pe pagină.
@@ -25,7 +26,7 @@ export default async function CheckinRezervare({ params, searchParams }: { param
   // acces fără fișă: urgența din apartpro, rezervare directă cu buletinul deja la noi, sau tabelul încă necreat
   const fara = st === TABEL_LIPSA || (!!st && st.fara_fisa) || areDateAct(rez)
   // doar în proba locală: fișa salvată, ca să se vadă ce s-a păstrat (inclusiv datele citite din poza actului)
-  if (eDemoFisa() && fisa && (await searchParams).fisa === '1') return <pre style={{ position: 'fixed', inset: 0, overflow: 'auto', margin: 0, padding: 16, background: '#120d0a', color: '#D1D0CB', font: '13px/1.5 ui-monospace,Menlo,monospace', whiteSpace: 'pre-wrap' }}>{JSON.stringify(fisa.date?.pj && fisa.date.firma ? { ...fisa, client_factura_de_scris: clientFacturaDinFisa(fisa.date.firma) } : fisa, null, 2)}</pre>
+  if (eDemoFisa() && fisa && (await searchParams).fisa === '1') return <pre style={{ position: 'fixed', inset: 0, overflow: 'auto', margin: 0, padding: 16, background: '#120d0a', color: '#D1D0CB', font: '13px/1.5 ui-monospace,Menlo,monospace', whiteSpace: 'pre-wrap' }}>{JSON.stringify(fisa.date?.pj && fisa.date.firma ? { ...fisa, client_factura_de_scris: clientFacturaDinFisa(fisa.date.firma) } : fisa.date ? { ...fisa, client_factura_de_scris: clientDinFisa(fisa.date) } : fisa, null, 2)}</pre>
   if ((fisa || fara) && g) return <GhidPublicClient g={g.ghid} aptId={g.apt.id} />
   if (fisa || fara) return <Mesaj t={fisa ? "✅ Fișa de cazare a fost înregistrată. Datele de acces vi le trimitem pe WhatsApp. / Your registration form was received — we will send your access details on WhatsApp." : "Datele de acces vi le trimitem pe WhatsApp. / We will send your access details on WhatsApp."} />
   const parti = String(rez.nume_client || '').trim().split(/\s+/).filter(Boolean)
