@@ -7,6 +7,7 @@ export type RandSanatate = {
   valoare_bruta?: number | null; suma_incasata?: number | null; avans?: number | null; moneda?: string | null; canal?: string | null
   status_plata?: string | null; camera_semnalata?: string | null; observatii?: string | null; nume_client?: string | null
   apartament?: { nota?: string | null; nume?: string | null } | null
+  avans_cerut?: number | null; avans_termen?: string | null; avans_data?: string | null; culoare?: string | null
 }
 const r2 = (n: number) => Math.round(n * 100) / 100
 
@@ -52,4 +53,34 @@ export function problemeRezervari(rows: RandSanatate[], azi: string, ignorate: s
   }
   const ord = { date_gresite: 0, suprapunere: 1, fara_apartament: 2, fara_suma: 3 }
   return out.sort((x, y) => ord[x.tip] - ord[y.tip])
+}
+
+const plusZile = (z: string, n: number) => { const d = new Date(z + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
+// avansurile de primit cu termenul trecut, azi sau mâine (cerut direct: „dacă avem de încasat avans până mâine, să apară
+// acolo să fie confirmată sau infirmată plata”); lipsa = avansul cerut - ce s-a primit deja. Rezervările care sosesc / sunt
+// cazate deja apar la „De încasat azi” (cu avansul arătat acolo), nu și aici.
+export function avansuriDeIncasat<T extends RandSanatate>(rows: T[], azi: string) {
+  const maine = plusZile(azi, 1)
+  return rows.filter(r => r.status_rezervare !== 'anulata' && r.status_plata !== 'achitat' && r.camera_semnalata !== 'NEALOCAT' && r.data_checkout >= azi
+      && !!r.avans_termen && r.avans_termen <= maine && !(r.data_checkin <= azi && r.data_checkout > azi))
+    .map(r => ({ r, lipsa: r2((Number(r.avans_cerut) || 0) - (Number(r.avans) || 0)), termen: r.avans_termen as string,
+      stare: (r.avans_termen! < azi ? 'depasit' : r.avans_termen === azi ? 'azi' : 'maine') as 'depasit' | 'azi' | 'maine' }))
+    .filter(x => x.lipsa > 0)
+    .sort((a, b) => a.termen.localeCompare(b.termen))
+}
+
+// o plată primită (întreagă sau parțială, cerut direct: „să putem seta plata parțială și să rămână de plată restul sumei după
+// ce se scade ce s-a plătit”): se adună la avansul încasat; dacă acoperă totalul -> Achitat (galbenul „De plată” pus de mână
+// redevine normal), altfel statusul e „Avans”. v = rândul din bază (citit chiar înainte).
+export function patchPlata(v: RandSanatate, suma: number, azi: string): Record<string, any> {
+  const total = Number(v.valoare_bruta) || Number(v.suma_incasata) || 0
+  const avans = r2((Number(v.avans) || 0) + Math.max(0, suma))
+  if (total > 0 && avans >= total - 0.005) {
+    const p: Record<string, any> = { status_plata: 'achitat' }
+    if (!(Number(v.suma_incasata) > 0) && Number(v.valoare_bruta) > 0) p.suma_incasata = Number(v.valoare_bruta)
+    if (v.culoare === 'galben') p.culoare = null
+    return p
+  }
+  return { avans, avans_data: azi, status_plata: 'avans' }
 }

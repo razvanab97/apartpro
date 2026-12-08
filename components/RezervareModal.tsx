@@ -1226,7 +1226,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 {Number(editing.taxa_curatenie_incasata) > 0 && <div><span>Taxă curățenie</span><b>{fmt(Number(editing.taxa_curatenie_incasata))} {moneda}</b></div>}
                 {Number(editing.avans) > 0 && <div><span>Avans încasat</span><b style={{ color: C.green }}>{fmt(Number(editing.avans))} {moneda}</b></div>}
                 {Number(editing.avans) > 0 && <div><span>Rest de plată</span><b style={{ color: (Number(editing.valoare_bruta) || 0) - Number(editing.avans) > 0 ? C.amber : C.green }}>{fmt(Math.max(0, (Number(editing.valoare_bruta) || 0) - Number(editing.avans)))} {moneda}</b></div>}
-                {Number(editing.avans_cerut) > Number(editing.avans || 0) && <div><span>Avans de primit</span><b style={{ color: C.amber }}>{fmt(Number(editing.avans_cerut) - (Number(editing.avans) || 0))} {moneda}</b></div>}
+                {Number(editing.avans_cerut) > Number(editing.avans || 0) && editing.status_plata !== 'achitat' && (() => { const t = editing.avans_termen as string | null, dep = !!t && t < aziRo(); return <div data-rezumat-avans-cerut><span>Avans de primit{t ? <span style={{ color: dep ? C.red : C.muted }}> · {dep ? 'depășit ' : 'până '}{t.slice(8, 10)}.{t.slice(5, 7)}</span> : null}</span><b style={{ color: dep ? C.red : C.amber }}>{fmt(Number(editing.avans_cerut) - (Number(editing.avans) || 0))} {moneda}</b></div> })()}
                 {comision > 0 && <div><span>Comision platformă</span><b style={{ color: C.red }}>−{fmt(comision)} {moneda}</b></div>}
                 {totalCosturi > 0 && <div><span>Costuri</span><b style={{ color: C.red }}>−{fmt(totalCosturi)} {moneda}</b></div>}
               </div>
@@ -1304,7 +1304,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
           if (data) { setEditing(data); setDublataInfo('✓ Rezervare nouă creată (dublată) — acum o editezi pe ea'); setTimeout(() => setDublataInfo(null), 7000) }
         }} />}
       {documentConf && <DocumentConfirmare rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setDocumentConf(false)} />}
-      {confirmare && <ConfirmareClient rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setConfirmare(false)} />}
+      {confirmare && <ConfirmareClient rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setConfirmare(false)} onAvans={editing.id ? (c, t) => set({ avans_cerut: c, avans_termen: t }) : undefined} />}
     </div>
   )
 }

@@ -18,7 +18,8 @@ import { RangeCalendar } from '@/components/PriceCalc'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
 import { ConnectionError } from '@/components/ui'
 import { inLei, laLei, eValuta, MONEDE_REZ } from '@/lib/moneda'
-import { CULORI_REZ, culoareRez, ePrivata, type CuloareRez } from '@/lib/culoareRezervare'
+import { CULORI_REZ, culoareRez, culoareAfisata, ePrivata, type CuloareRez } from '@/lib/culoareRezervare'
+const aziCal = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 import { usePreturiCalendar, CelulaPret, PanouPret } from '@/components/CalendarPreturi'
 import { CHEIE_MENTENANTA, parseMentenanta, active as mentActive, inMentenanta, eTemporara, ramas, DURATE_TEMPORARE, type Mentenanta } from '@/lib/mentenanta'
 
@@ -53,10 +54,11 @@ const cs = (canal:string) => CANAL_STYLE[canal?.toLowerCase()] || CANAL_STYLE.di
 // acopera doar jumatatea din dreapta (cerut direct: „să știm că e de la Booking sau Airbnb în continuare”); bg = culoarea
 // plina (legende, chenare), fill = fundalul barei
 function csR(r?: Rez | null): { bg:string; fill:string; text:string; sub:string; icon:string; umbra?:string } {
-  const c = culoareRez(r), canalBg = cs(r?.canal||'direct').bg
+  // + galbenul automat „de plată” (mai verde cu cât s-a plătit mai mult din avans) - lib/culoareRezervare culoareAfisata
+  const c = culoareAfisata(r as any, aziCal()), canalBg = cs(r?.canal||'direct').bg
   if (!c) return { bg: canalBg, fill: canalBg, text:'#fff', sub:'rgba(255,255,255,0.6)', icon:'' }
-  if (ePrivata(r?.canal)) return { ...CULORI_REZ[c], fill: CULORI_REZ[c].bg }
-  return { bg: canalBg, fill: `linear-gradient(90deg, ${canalBg} 0 50%, ${CULORI_REZ[c].bg} 50% 100%)`, text:'#fff', sub:'rgba(255,255,255,0.85)', icon: CULORI_REZ[c].icon, umbra:'0 1px 2px rgba(0,0,0,0.75)' }
+  if (ePrivata(r?.canal)) return { bg: c.bg, text: c.text, sub: c.sub, icon: c.icon, fill: c.bg }
+  return { bg: canalBg, fill: `linear-gradient(90deg, ${canalBg} 0 50%, ${c.bg} 50% 100%)`, text:'#fff', sub:'rgba(255,255,255,0.85)', icon: c.icon, umbra:'0 1px 2px rgba(0,0,0,0.75)' }
 }
 
 const MONTHS = ['Ianuarie','Februarie','Martie','Aprilie','Mai','Iunie','Iulie','August','Septembrie','Octombrie','Noiembrie','Decembrie']
@@ -854,7 +856,7 @@ export default function CalendarPage() {
                             else break
                           }
                           return(
-                            <div data-rez="1" data-culoare={culoareRez(r)||undefined} title={culoareRez(r)?CULORI_REZ[culoareRez(r)!].sens:undefined}
+                            <div data-rez="1" data-culoare={culoareAfisata(r as any,aziCal())?.cheie||undefined} title={culoareAfisata(r as any,aziCal())?.sens}
                               onClick={e=>{
                                 e.stopPropagation()
                                 if(mobil){ atingeRez(r,e.clientX,e.clientY); return }
@@ -1435,7 +1437,7 @@ Echipa AB Homes Iași`)}
       })()}
 
       {(previz || (hover && !mobil)) && !tooltip && !isDragging && (()=>{
-        const hv=(previz||hover)!, h=hv.rez, cul=culoareRez(h)
+        const hv=(previz||hover)!, h=hv.rez, cul=culoareAfisata(h as any,aziCal())
         const w=260, left=Math.max(8,Math.min(hv.x+(previz?-w/2:16), window.innerWidth-w-8)), top=hv.y+18+150>window.innerHeight ? hv.y-160 : hv.y+18
         return (
           <div data-hover-rez data-previz-rez={previz?'1':undefined} style={{ position:'fixed', left, top, width:w, zIndex:90, pointerEvents:'none', background:'rgba(8,18,36,0.97)', border:'1px solid rgba(159,215,255,0.2)', borderLeft:`3px solid ${csR(h).bg}`, borderRadius:10, padding:'10px 12px', boxShadow:'0 10px 30px rgba(0,0,0,0.55)', fontSize:12, color:'rgba(214,228,244,0.85)', display:'flex', flexDirection:'column', gap:4 }}>
@@ -1444,7 +1446,7 @@ Echipa AB Homes Iași`)}
             <div style={{ fontFamily:'monospace' }}>📞 {h.telefon_client||'fără telefon'}</div>
             <div>📍 <b style={{ color:'#fff', fontWeight:600 }}>{h.apartament?.nume||'—'}</b>{h.apartament?.adresa?<span style={{ color:'rgba(159,215,255,0.55)' }}> · {h.apartament.adresa}</span>:null}</div>
             <div style={{ color:'rgba(159,215,255,0.55)' }}>{h.data_checkin?.slice(8,10)}.{h.data_checkin?.slice(5,7)} → {h.data_checkout?.slice(8,10)}.{h.data_checkout?.slice(5,7)} · {h.nr_nopti||nightsBetween(h.data_checkin,h.data_checkout)} nopți{h.nr_persoane?` · ${h.nr_persoane} pers.`:''} · {h.canal}</div>
-            {cul && <div style={{ color:CULORI_REZ[cul].bg==='#FACC15'?'#FDE047':'#FCA5A5', fontWeight:600 }}>{CULORI_REZ[cul].icon} {CULORI_REZ[cul].sens}</div>}
+            {cul && <div data-hover-culoare style={{ color:cul.cheie==='rosu'?'#FCA5A5':'#FDE047', fontWeight:600 }}>{cul.icon} {cul.sens}</div>}
             {previz && <div style={{ fontSize:11, color:'rgba(159,215,255,0.45)', marginTop:2 }}>Apasă de două ori pe rezervare ca s-o deschizi</div>}
           </div>
         )
@@ -1516,7 +1518,7 @@ Echipa AB Homes Iași`)}
                   )
                 })}
               </div>
-              {culoareRez(tooltip.rez) && <div style={{ fontSize:11,color:'rgba(214,228,244,0.55)',marginTop:5 }}>{CULORI_REZ[culoareRez(tooltip.rez)!].sens}</div>}
+              {culoareAfisata(tooltip.rez as any,aziCal()) && <div data-culoare-sens style={{ fontSize:11,color:'rgba(214,228,244,0.55)',marginTop:5 }}>{culoareAfisata(tooltip.rez as any,aziCal())!.auto?'Automat · ':''}{culoareAfisata(tooltip.rez as any,aziCal())!.sens}</div>}
               {culoareEroare && <div style={{ fontSize:11,color:'#F87171',marginTop:5 }}>{culoareEroare}</div>}
             </div>
           )}

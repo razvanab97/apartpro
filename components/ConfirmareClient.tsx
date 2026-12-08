@@ -59,7 +59,8 @@ function textConfirmare(d: DateConfirmare) {
 }
 
 // Se deschide fie cu rezervarea deja incarcata (editorul), fie doar cu id-ul ei (ex. fereastra rapida din Calendar)
-export default function ConfirmareClient(props: { rezervare?: any; apt?: any; rezervareId?: string; onClose: () => void }) {
+// onAvans: din fereastra rezervării (avansul de plătit ajunge în formular și se salvează odată cu el); fără el se scrie direct
+export default function ConfirmareClient(props: { rezervare?: any; apt?: any; rezervareId?: string; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void }) {
   const [incarcat, setIncarcat] = useState<{ r: any; apt: any } | null>(props.rezervare ? { r: props.rezervare, apt: props.apt } : null)
   const [eroare, setEroare] = useState<string | null>(null)
   useEffect(() => {
@@ -68,7 +69,7 @@ export default function ConfirmareClient(props: { rezervare?: any; apt?: any; re
       .then(({ data, error }) => error || !data ? setEroare(error?.message || 'Rezervarea nu a fost găsită') : setIncarcat({ r: data, apt: (data as any).apartament }))
       .catch((e: any) => setEroare(e.message))
   }, [props.rezervare, props.rezervareId])
-  if (incarcat) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} onClose={props.onClose} />
+  if (incarcat) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} onClose={props.onClose} onAvans={props.onAvans} />
   return (
     <div onClick={props.onClose} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(3,7,15,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderRadius: 12, background: '#0B1524', border: '1px solid rgba(159,215,255,0.14)', color: eroare ? '#F87171' : 'rgba(159,215,255,0.7)', fontSize: 13 }}>
@@ -122,7 +123,7 @@ export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   try { return await blob() } catch { deseneaza(cv, d, null); return await blob() }  // poza fara CORS -> fara poza
 }
 
-function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; apt: any; onClose: () => void }) {
+function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans }: { rezervare: any; apt: any; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void }) {
   const aptId = apt?.id || rezervare.apartament_id
   const im0 = implicite(rezervare)
   const totalImplicit = im0.totalImplicit
@@ -150,6 +151,23 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
   const [avansDe, setAvansDe] = useState(im0.avansDe > 0 ? String(im0.avansDe) : '')
   // fara termen salvat: implicit azi, scris efectiv in camp (altfel Safari arata data de azi gri, dar pe poza nu aparea nimic)
   const [avansTermen, setAvansTermen] = useState<string>(im0.avansTermen)
+  // avansul de plătit + termenul ajung și în rezervare (cerut direct: „când se setează avans de plată, până la data de, să apară
+  // și în rezervarea principală”): rezervari.avans_cerut = avansul deja primit + cel de plătit, avans_termen = data. Doar după o
+  // modificare făcută aici (deschiderea confirmării nu scrie nimic); golit = nu mai e avans de primit.
+  const avansAtins = useRef(false)
+  const [avansSalvat, setAvansSalvat] = useState<'' | 'salvez' | 'ok' | string>('')
+  useEffect(() => {
+    if (!avansAtins.current || !rezervare?.id) return
+    const t = setTimeout(async () => {
+      const de = nr(avansDe), cerut = de > 0 ? Math.round((nr(rezervare.avans) + de) * 100) / 100 : null, termen = de > 0 ? (avansTermen || null) : null
+      if (onAvans) { onAvans(cerut, termen); setAvansSalvat('ok'); return }
+      setAvansSalvat('salvez')
+      const { error } = await supabase.from('rezervari').update({ avans_cerut: cerut, avans_termen: termen }).setHeader('x-sursa', 'aplicatie').eq('id', rezervare.id)
+      setAvansSalvat(error ? `Nu s-a salvat în rezervare: ${error.message}` : 'ok')
+      if (!error) window.dispatchEvent(new CustomEvent('rezervari:modificate'))
+    }, 800)
+    return () => clearTimeout(t)
+  }, [avansDe, avansTermen])  // eslint-disable-line react-hooks/exhaustive-deps
   // moneda afisata pe confirmare (cerut direct: „să putem selecta să apară prețul și în euro sau alte monede”):
   // sumele se scriu in moneda rezervarii, se convertesc la cursul BNR al zilei; suma in moneda rezervarii ramane scrisa mic
   const monedaBaza = String(rezervare.moneda || 'RON').toUpperCase()
@@ -305,9 +323,12 @@ function ConfirmareClientPanou({ rezervare, apt, onClose }: { rezervare: any; ap
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            {et(`Avans de plătit (${monedaBaza})`, <input data-camp="avans-de-platit" inputMode="decimal" placeholder="gol = fără rând" value={avansDe} onChange={e => setAvansDe(e.target.value)} style={camp} />, '#F3A6E0')}
-            {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => setAvansTermen(e.target.value)} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
+            {et(`Avans de plătit (${monedaBaza})`, <input data-camp="avans-de-platit" inputMode="decimal" placeholder="gol = fără rând" value={avansDe} onChange={e => { avansAtins.current = true; setAvansDe(e.target.value) }} style={camp} />, '#F3A6E0')}
+            {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => { avansAtins.current = true; setAvansTermen(e.target.value) }} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
           </div>
+          {avansSalvat && <div data-avans-rezervare style={{ fontSize: 11.5, marginTop: -4, color: avansSalvat === 'ok' ? '#5EEAD4' : avansSalvat === 'salvez' ? 'rgba(159,215,255,0.6)' : '#F87171' }}>
+            {avansSalvat === 'ok' ? (nr(avansDe) > 0 ? `✓ Trecut și în rezervare: avans de primit ${fmtBani(nr(avansDe), monedaBaza)}${avansTermen ? ` până la ${avansTermen.split('-').reverse().join('.')}` : ''}` : '✓ Scos din rezervare: niciun avans de primit') : avansSalvat === 'salvez' ? 'Se salvează în rezervare…' : avansSalvat}
+          </div>}
           <div data-plata-info style={{ fontSize: 11.5, color: !(nr(total) > 0) ? 'rgba(159,215,255,0.6)' : nr(total) > 0 && nr(achitat) >= totalCuDisc ? '#5EEAD4' : '#E8CCFF' }}>
             {!(nr(total) > 0) ? 'Fără preț — secțiunea de plată nu apare pe confirmare' : nr(total) > 0 && nr(achitat) >= totalCuDisc ? '✓ Pe confirmare: „Achitat integral”' : `Rest de plată pe confirmare: ${fmtBani(Math.max(0, Math.round((Math.max(0, d.total - d.achitat) - Math.max(0, Number(d.avansDePlata) || 0)) * 100) / 100), d.moneda)}${nr(achitat) > 0 ? '' : ' (fără rândul „Avans plătit”)'}${d.avansDePlata && d.avansDePlata > 0 ? ` · avans de plătit ${fmtBani(d.avansDePlata, d.moneda)}${d.avansTermen ? ` până la ${ziLunaAn(d.avansTermen)}` : ''}` : ''}`}
           </div>

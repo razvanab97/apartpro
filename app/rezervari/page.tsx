@@ -14,7 +14,7 @@ import CoadaFacturare from '@/components/CoadaFacturare'
 import { citesteCoada } from '@/lib/coadaAirbnb'
 import { cuApartament, cuComision, decont, salveazaRezervare } from '@/lib/rezervareEdit'
 import { inLei, laLei } from '@/lib/moneda'
-import { CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
+import { culoareAfisata } from '@/lib/culoareRezervare'
 
 // formateaza local (YYYY-MM-DD) - .toISOString() poate muta data cu o zi pentru fuse est de UTC (ex: Romania)
 function toYMD(d: Date): string {
@@ -489,7 +489,7 @@ export default function RezervariPage() {
                         />
                       </td>
                       <td>
-                        {culoareRez(r) && <span data-culoare-lista={culoareRez(r)} title={CULORI_REZ[culoareRez(r)!].sens} style={{display:'inline-block',width:9,height:9,borderRadius:3,background:CULORI_REZ[culoareRez(r)!].bg,marginRight:6,verticalAlign:'middle'}}/>}
+                        {(()=>{ const cu=culoareAfisata(r as any,new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Bucharest'})); return cu && <span data-culoare-lista={cu.cheie} title={cu.sens} style={{display:'inline-block',width:9,height:9,borderRadius:3,background:cu.bg,marginRight:6,verticalAlign:'middle'}}/> })()}
                         <span style={{color:'var(--text)',fontWeight:500}}>{r.nume_client}</span>
                         {firme[r.id] && <span data-firma-lista title="Rezervare pe firmă — numele de mai sus e oaspetele principal" style={{display:'inline-block',marginLeft:6,fontSize:11,fontWeight:600,color:'#93C5FD',background:'rgba(96,165,250,0.12)',border:'1px solid rgba(96,165,250,0.3)',borderRadius:6,padding:'1px 6px',verticalAlign:'middle'}}>🏢 {firme[r.id]}</span>}
                         <br/>
