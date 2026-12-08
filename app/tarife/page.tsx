@@ -275,6 +275,57 @@ export default function TarifePage() {
 
         </>}
         {tab === 'reguli' && <>
+        {/* 5 · PERIOADE SPECIALE */}
+        <Card style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+            <div><div style={h2}>📅 Perioade speciale (o singură dată)</div><div style={sub}>Pentru o perioadă anume: un procent, o sumă, un preț fix sau un <b>preț de bază</b> (ex. VM07 decembrie – februarie 250 lei pe Booking; zilele săptămânii, zilele cu cerere și celelalte strategii se aplică peste el), plus minim de nopți.</div></div>
+            {!perForm && <button data-adauga-perioada style={btn} onClick={() => { setPerSemn(1); setPerForm({ nume: '', de_la: azi, pana_la: azi, apt: 'toate', tip: 'procent', valoare: 20, minNopti: null, sursa: 'perioada' }) }}>+ Adaugă perioadă</button>}
+          </div>
+          {perForm && <div data-perioada-form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, padding: 12, borderRadius: 10, border: '1px solid rgba(167,139,250,0.35)', background: 'rgba(167,139,250,0.05)', marginBottom: 10 }}>
+            <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Nume</span><input data-per-nume value={perForm.nume} onChange={e => setPerForm(f => f && { ...f, nume: e.target.value })} placeholder="ex. Revelion, Untold, Paște" style={inp} /></label>
+            <label><span style={lbl}>De la (prima noapte)</span><input type="date" value={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, de_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
+            <label><span style={lbl}>Până la (ultima noapte)</span><input type="date" value={perForm.pana_la} min={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, pana_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
+            <label><span style={lbl}>Apartament</span><select value={perForm.apt} onChange={e => setPerForm(f => f && { ...f, apt: e.target.value })} style={inp}><option value="toate">Toate</option>{apts.map(a => <option key={a.id} value={a.id}>{a.nota} · {scurt(a.nume)}</option>)}</select></label>
+            {(() => { const can = CANALE.find(c => c.k === set.trimis5sd)?.nume || 'Booking', rel = perForm.tip === 'procent' || perForm.tip === 'suma'
+              const seg = (on: boolean, cul: string): React.CSSProperties => ({ ...btn, flex: '1 1 auto', padding: '7px 10px', borderColor: on ? cul : C.line, background: on ? `${cul}22` : 'rgba(255,255,255,0.03)', color: on ? '#fff' : C.dim })
+              const mod = rel ? (perSemn > 0 ? 'plus' : 'minus') : perForm.tip
+              const alege = (m: string) => { if (m === 'plus' || m === 'minus') { setPerSemn(m === 'plus' ? 1 : -1); if (!rel) setPerForm(f => f && { ...f, tip: 'procent', valoare: 10 }) } else setPerForm(f => f && { ...f, tip: m as Ajustare['tip'], valoare: f.tip === m ? f.valoare : 0 }) }
+              const v = Math.abs(perForm.valoare || 0), mn = Number(perForm.minNopti) || 0
+              const rezumat = !v ? 'Scrie valoarea.' : rel ? `Prețul calculat normal (cu weekend, zile cu cerere etc.) ${perSemn > 0 ? 'crește' : 'scade'} cu ${v}${perForm.tip === 'procent' ? '%' : ' lei / noapte'}.`
+                : perForm.tip === 'fix' ? `Încasăm exact ${v} lei / noapte (după comisionul platformei; pe ${can} apare mai mult).` : `Prețul de pornire pe ${can} devine ${v} lei; weekendul, zilele cu cerere, golurile și ultimul minut se aplică peste.`
+              return <>
+                <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>Ce face cu prețul</span>
+                  <div data-per-mod style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" data-per-mod-plus aria-pressed={mod === 'plus'} onClick={() => alege('plus')} style={seg(mod === 'plus', '#F59E0B')}>＋ Crește</button>
+                    <button type="button" data-per-mod-minus aria-pressed={mod === 'minus'} onClick={() => alege('minus')} style={seg(mod === 'minus', '#22C55E')}>− Scade</button>
+                    <button type="button" data-per-mod-fix aria-pressed={mod === 'fix'} onClick={() => alege('fix')} style={seg(mod === 'fix', '#7C9BFF')}>= Preț exact (încasat)</button>
+                    <button type="button" data-per-mod-baza aria-pressed={mod === 'baza'} onClick={() => alege('baza')} style={seg(mod === 'baza', '#A78BFA')}>Preț de pornire pe {can}</button>
+                  </div></div>
+                {rel && <div><span style={lbl}>În</span>
+                  <div data-per-unit style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" data-per-unit-procent aria-pressed={perForm.tip === 'procent'} onClick={() => setPerForm(f => f && { ...f, tip: 'procent' })} style={seg(perForm.tip === 'procent', '#7C9BFF')}>%</button>
+                    <button type="button" data-per-unit-lei aria-pressed={perForm.tip === 'suma'} onClick={() => setPerForm(f => f && { ...f, tip: 'suma' })} style={seg(perForm.tip === 'suma', '#7C9BFF')}>lei</button>
+                  </div></div>}
+                <label><span style={lbl}>{rel ? `Cu cât ${perSemn > 0 ? 'crește' : 'scade'}` : perForm.tip === 'fix' ? 'Încasat / noapte' : `Pe ${can} / noapte`}</span><Num data="per-valoare" v={perForm.valoare ? Math.abs(perForm.valoare) : null} ph="0" suf={perForm.tip === 'procent' ? '%' : 'lei'} on={n => setPerForm(f => f && { ...f, valoare: Math.abs(n ?? 0) })} /></label>
+                <label><span style={{ ...lbl, color: C.text, fontWeight: 600 }}>Minim nopți în perioadă</span><Num data="per-min" v={perForm.minNopti ?? null} ph="fără minim" on={n => setPerForm(f => f && { ...f, minNopti: n && n > 0 ? Math.round(n) : null })} /></label>
+                <div data-per-rezumat style={{ gridColumn: '1 / -1', fontSize: 12, color: C.dim, lineHeight: 1.45 }}>{rezumat}{mn > 1 ? <b style={{ color: C.warn }}> Minim {mn} nopți.</b> : ' Fără minim de nopți.'}</div>
+              </> })()}
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
+              <button style={btn} onClick={() => setPerForm(null)}>Renunță</button>
+              <button data-salveaza-perioada disabled={!perForm.nume.trim() || perForm.pana_la < perForm.de_la || !(Math.abs(perForm.valoare) > 0)} onClick={async () => { const val = Math.abs(perForm.valoare) * (perForm.tip === 'procent' || perForm.tip === 'suma' ? perSemn : 1); if (await salveaza({ ...set, ajustari: [...set.ajustari, { ...perForm, valoare: val, nume: perForm.nume.trim(), id: nou(), creat_la: new Date().toISOString() }] }, 'Perioada a fost adăugată ✓')) setPerForm(null) }}
+                style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#7C3AED,#6D28D9)', color: '#fff', opacity: !perForm.nume.trim() || perForm.pana_la < perForm.de_la || !(Math.abs(perForm.valoare) > 0) ? 0.5 : 1 }}>Salvează perioada</button>
+            </div>
+          </div>}
+          {!set.ajustari.some(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi) && !perForm && <div style={{ fontSize: 12.5, color: C.faint }}>Nicio perioadă specială. Ajustările din comenzile rapide apar sus, la „Comandă rapidă”.</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {set.ajustari.filter(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi).sort((a, b) => a.de_la.localeCompare(b.de_la)).map(a => <div key={a.id} data-perioada style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: `1px solid ${C.line}`, fontSize: 12.5, flexWrap: 'wrap' }}>
+              <b style={{ color: C.text }}>{a.nume}</b><span style={{ color: C.dim }}>{zz(a.de_la)} – {zz(a.pana_la)} · {numeApt(a.apt)}</span>
+              <b style={{ color: C.warn, fontFamily: 'monospace' }}>{valTxt(a)}</b>{a.minNopti ? <span style={{ color: C.dim }}>· min {a.minNopti} nopți</span> : null}
+              <button onClick={() => stergeAj(a.id)} style={{ ...btn, padding: '3px 9px', marginLeft: 'auto', color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕</button>
+            </div>)}
+          </div>
+        </Card>
+
         {/* 4 · STRATEGII SMART */}
         <Card style={{ padding: 16 }}>
           <div style={h2}>🧠 Strategii smart</div>
@@ -358,56 +409,6 @@ export default function TarifePage() {
           </div>
         </Card>
 
-        {/* 5 · PERIOADE SPECIALE */}
-        <Card style={{ padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div><div style={h2}>📅 Perioade speciale (o singură dată)</div><div style={sub}>Pentru o perioadă anume: un procent, o sumă, un preț fix sau un <b>preț de bază</b> (ex. VM07 decembrie – februarie 250 lei pe Booking; zilele săptămânii, zilele cu cerere și celelalte strategii se aplică peste el), plus minim de nopți.</div></div>
-            {!perForm && <button data-adauga-perioada style={btn} onClick={() => { setPerSemn(1); setPerForm({ nume: '', de_la: azi, pana_la: azi, apt: 'toate', tip: 'procent', valoare: 20, minNopti: null, sursa: 'perioada' }) }}>+ Adaugă perioadă</button>}
-          </div>
-          {perForm && <div data-perioada-form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, padding: 12, borderRadius: 10, border: '1px solid rgba(167,139,250,0.35)', background: 'rgba(167,139,250,0.05)', marginBottom: 10 }}>
-            <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Nume</span><input data-per-nume value={perForm.nume} onChange={e => setPerForm(f => f && { ...f, nume: e.target.value })} placeholder="ex. Revelion, Untold, Paște" style={inp} /></label>
-            <label><span style={lbl}>De la (prima noapte)</span><input type="date" value={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, de_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
-            <label><span style={lbl}>Până la (ultima noapte)</span><input type="date" value={perForm.pana_la} min={perForm.de_la} onChange={e => setPerForm(f => f && { ...f, pana_la: e.target.value })} style={{ ...inp, colorScheme: 'dark' }} /></label>
-            <label><span style={lbl}>Apartament</span><select value={perForm.apt} onChange={e => setPerForm(f => f && { ...f, apt: e.target.value })} style={inp}><option value="toate">Toate</option>{apts.map(a => <option key={a.id} value={a.id}>{a.nota} · {scurt(a.nume)}</option>)}</select></label>
-            {(() => { const can = CANALE.find(c => c.k === set.trimis5sd)?.nume || 'Booking', rel = perForm.tip === 'procent' || perForm.tip === 'suma'
-              const seg = (on: boolean, cul: string): React.CSSProperties => ({ ...btn, flex: '1 1 auto', padding: '7px 10px', borderColor: on ? cul : C.line, background: on ? `${cul}22` : 'rgba(255,255,255,0.03)', color: on ? '#fff' : C.dim })
-              const mod = rel ? (perSemn > 0 ? 'plus' : 'minus') : perForm.tip
-              const alege = (m: string) => { if (m === 'plus' || m === 'minus') { setPerSemn(m === 'plus' ? 1 : -1); if (!rel) setPerForm(f => f && { ...f, tip: 'procent', valoare: 10 }) } else setPerForm(f => f && { ...f, tip: m as Ajustare['tip'], valoare: f.tip === m ? f.valoare : 0 }) }
-              const v = Math.abs(perForm.valoare || 0), mn = Number(perForm.minNopti) || 0
-              const rezumat = !v ? 'Scrie valoarea.' : rel ? `Prețul calculat normal (cu weekend, zile cu cerere etc.) ${perSemn > 0 ? 'crește' : 'scade'} cu ${v}${perForm.tip === 'procent' ? '%' : ' lei / noapte'}.`
-                : perForm.tip === 'fix' ? `Încasăm exact ${v} lei / noapte (după comisionul platformei; pe ${can} apare mai mult).` : `Prețul de pornire pe ${can} devine ${v} lei; weekendul, zilele cu cerere, golurile și ultimul minut se aplică peste.`
-              return <>
-                <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>Ce face cu prețul</span>
-                  <div data-per-mod style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button type="button" data-per-mod-plus aria-pressed={mod === 'plus'} onClick={() => alege('plus')} style={seg(mod === 'plus', '#F59E0B')}>＋ Crește</button>
-                    <button type="button" data-per-mod-minus aria-pressed={mod === 'minus'} onClick={() => alege('minus')} style={seg(mod === 'minus', '#22C55E')}>− Scade</button>
-                    <button type="button" data-per-mod-fix aria-pressed={mod === 'fix'} onClick={() => alege('fix')} style={seg(mod === 'fix', '#7C9BFF')}>= Preț exact (încasat)</button>
-                    <button type="button" data-per-mod-baza aria-pressed={mod === 'baza'} onClick={() => alege('baza')} style={seg(mod === 'baza', '#A78BFA')}>Preț de pornire pe {can}</button>
-                  </div></div>
-                {rel && <div><span style={lbl}>În</span>
-                  <div data-per-unit style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" data-per-unit-procent aria-pressed={perForm.tip === 'procent'} onClick={() => setPerForm(f => f && { ...f, tip: 'procent' })} style={seg(perForm.tip === 'procent', '#7C9BFF')}>%</button>
-                    <button type="button" data-per-unit-lei aria-pressed={perForm.tip === 'suma'} onClick={() => setPerForm(f => f && { ...f, tip: 'suma' })} style={seg(perForm.tip === 'suma', '#7C9BFF')}>lei</button>
-                  </div></div>}
-                <label><span style={lbl}>{rel ? `Cu cât ${perSemn > 0 ? 'crește' : 'scade'}` : perForm.tip === 'fix' ? 'Încasat / noapte' : `Pe ${can} / noapte`}</span><Num data="per-valoare" v={perForm.valoare ? Math.abs(perForm.valoare) : null} ph="0" suf={perForm.tip === 'procent' ? '%' : 'lei'} on={n => setPerForm(f => f && { ...f, valoare: Math.abs(n ?? 0) })} /></label>
-                <label><span style={{ ...lbl, color: C.text, fontWeight: 600 }}>Minim nopți în perioadă</span><Num data="per-min" v={perForm.minNopti ?? null} ph="fără minim" on={n => setPerForm(f => f && { ...f, minNopti: n && n > 0 ? Math.round(n) : null })} /></label>
-                <div data-per-rezumat style={{ gridColumn: '1 / -1', fontSize: 12, color: C.dim, lineHeight: 1.45 }}>{rezumat}{mn > 1 ? <b style={{ color: C.warn }}> Minim {mn} nopți.</b> : ' Fără minim de nopți.'}</div>
-              </> })()}
-            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
-              <button style={btn} onClick={() => setPerForm(null)}>Renunță</button>
-              <button data-salveaza-perioada disabled={!perForm.nume.trim() || perForm.pana_la < perForm.de_la || !(Math.abs(perForm.valoare) > 0)} onClick={async () => { const val = Math.abs(perForm.valoare) * (perForm.tip === 'procent' || perForm.tip === 'suma' ? perSemn : 1); if (await salveaza({ ...set, ajustari: [...set.ajustari, { ...perForm, valoare: val, nume: perForm.nume.trim(), id: nou(), creat_la: new Date().toISOString() }] }, 'Perioada a fost adăugată ✓')) setPerForm(null) }}
-                style={{ ...btn, border: 'none', background: 'linear-gradient(135deg,#7C3AED,#6D28D9)', color: '#fff', opacity: !perForm.nume.trim() || perForm.pana_la < perForm.de_la || !(Math.abs(perForm.valoare) > 0) ? 0.5 : 1 }}>Salvează perioada</button>
-            </div>
-          </div>}
-          {!set.ajustari.some(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi) && !perForm && <div style={{ fontSize: 12.5, color: C.faint }}>Nicio perioadă specială. Ajustările din comenzile rapide apar sus, la „Comandă rapidă”.</div>}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {set.ajustari.filter(a => a.sursa !== 'comanda' && a.sursa !== 'manual' && a.pana_la >= azi).sort((a, b) => a.de_la.localeCompare(b.de_la)).map(a => <div key={a.id} data-perioada style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: `1px solid ${C.line}`, fontSize: 12.5, flexWrap: 'wrap' }}>
-              <b style={{ color: C.text }}>{a.nume}</b><span style={{ color: C.dim }}>{zz(a.de_la)} – {zz(a.pana_la)} · {numeApt(a.apt)}</span>
-              <b style={{ color: C.warn, fontFamily: 'monospace' }}>{valTxt(a)}</b>{a.minNopti ? <span style={{ color: C.dim }}>· min {a.minNopti} nopți</span> : null}
-              <button onClick={() => stergeAj(a.id)} style={{ ...btn, padding: '3px 9px', marginLeft: 'auto', color: C.err, borderColor: 'rgba(248,113,113,0.3)' }}>✕</button>
-            </div>)}
-          </div>
-        </Card>
 
         </>}
         {tab === 'calendar' && <>
