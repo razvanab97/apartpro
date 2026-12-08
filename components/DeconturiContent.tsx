@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { supabase, calculeazaDecont } from '@/lib/supabase'
+import { supabase, calculeazaDecont, areDecontProprietar } from '@/lib/supabase'
 import { Button, Badge, Modal, FormGroup, FormRow, EmptyState, PageLoading, Toast, useToast, ConnectionError } from '@/components/ui'
 import { Plus, Check, TrendingUp, FileText, Download } from 'lucide-react'
 import { laLei } from '@/lib/moneda'
@@ -208,7 +208,8 @@ export default function DeconturiContent() {
 
   const grupuriProprietari = (() => {
     const m = new Map<string, { cheie: string; nume: string; apts: any[] }>()
-    for (const a of apartamente) { const cheie = a.proprietar_id || '_', nume = a.proprietar?.nume || 'Fără proprietar'
+    // doar apartamentele active pe comision au decont (cele „Fără comision” sunt ale noastre; cele inactive nu mai lucrează cu noi)
+    for (const a of apartamente.filter((x: any) => areDecontProprietar(x) && x.status !== 'inactiv')) { const cheie = a.proprietar_id || '_', nume = a.proprietar?.nume || 'Fără proprietar'
       if (!m.has(cheie)) m.set(cheie, { cheie, nume, apts: [] }); m.get(cheie)!.apts.push(a) }
     return [...m.values()].sort((x, y) => x.cheie === '_' ? 1 : y.cheie === '_' ? -1 : x.nume.localeCompare(y.nume, 'ro'))
   })()

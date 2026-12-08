@@ -1,7 +1,7 @@
 'use client'
 import { useFirmeUmbrela } from '@/lib/firmeUmbrela'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
-import { supabase, Rezervare, Apartament, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_FACTURARE_LABEL, LUNI, normalizeWaPhone, notificaProprietar, pretRezervareText } from '@/lib/supabase'
+import { supabase, Rezervare, Apartament, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_FACTURARE_LABEL, LUNI, normalizeWaPhone, notificaProprietar, pretRezervareText, areDecontProprietar } from '@/lib/supabase'
 import { PageHeader } from '@/components/Layout'
 import { Button, Badge, CanalBadge, EmptyState, PageLoading, Toast, useToast, ConfirmDialog, Card, ConnectionError } from '@/components/ui'
 import { Plus, CalendarCheck, Edit2, Trash2, ChevronDown, ChevronUp, MessageCircle } from 'lucide-react'
@@ -504,10 +504,10 @@ export default function RezervariPage() {
                       <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.data_checkout}</td>
                       <td style={{ textAlign: 'center' }}>{r.nr_nopti}</td>
                       <td><span style={{ fontFamily: 'monospace', color: 'var(--green)', fontWeight: 600 }}>{Number(r.suma_incasata).toLocaleString('ro-RO')}</span><br/><span style={{ fontSize: 11, color: 'var(--text3)' }}>{r.moneda}</span></td>
-                      <td className="mobile-hide" style={{ color: 'var(--text3)', fontSize: 12 }}><span style={{ color: 'var(--green)', fontFamily: 'monospace' }}>{Number(r.suma_proprietar).toLocaleString('ro-RO')} RON</span></td>
+                      <td className="mobile-hide" style={{ color: 'var(--text3)', fontSize: 12 }}>{areDecontProprietar(r.apartament) ? <span style={{ color: 'var(--green)', fontFamily: 'monospace' }}>{Number(r.suma_proprietar).toLocaleString('ro-RO')} RON</span> : <span data-fara-decont title="Apartament al nostru — fără decont">—</span>}</td>
                       <td><Badge color={STATUS_COLOR[r.status_rezervare]||'gray'}>{STATUS_REZERVARE_LABEL[r.status_rezervare]||r.status_rezervare}</Badge></td>
                       <td><Badge color={PLATA_COLOR[r.status_plata]||'gray'}>{STATUS_PLATA_LABEL[r.status_plata]||r.status_plata}</Badge>{Number(r.avans) > 0 && r.status_plata !== 'achitat' && <div data-avans-lista style={{ fontSize: 11, color: '#FCD34D', marginTop: 3, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>avans {Number(r.avans).toLocaleString('ro-RO')} · rest {Math.max(0, (Number(r.valoare_bruta) || 0) - Number(r.avans)).toLocaleString('ro-RO')}</div>}{Number(r.avans_cerut) > (Number(r.avans) || 0) && r.status_plata !== 'achitat' && (() => { const dep = !!r.avans_termen && r.avans_termen < new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' }); return <div data-avans-cerut-lista style={{ fontSize: 11, color: dep ? '#F87171' : '#FCD34D', marginTop: 3, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>de primit {(Number(r.avans_cerut) - (Number(r.avans) || 0)).toLocaleString('ro-RO')}{r.avans_termen ? ` · ${dep ? 'depășit ' : 'până '}${r.avans_termen.slice(8, 10)}.${r.avans_termen.slice(5, 7)}` : ''}</div> })()}</td>
-                      <td className="mobile-hide"><Badge color={DECONT_COLOR[r.status_decont]||'gray'}>{r.status_decont}</Badge></td>
+                      <td className="mobile-hide">{areDecontProprietar(r.apartament) ? <Badge color={DECONT_COLOR[r.status_decont]||'gray'}>{r.status_decont}</Badge> : <span style={{ color: 'var(--text3)', fontSize: 12 }}>—</span>}</td>
                       <td className="mobile-hide"><Badge color={FACTURARE_COLOR[r.status_facturare]||'gray'}>{STATUS_FACTURARE_LABEL[r.status_facturare]||'Nefacturat'}</Badge></td>
                       <td onClick={e=>e.stopPropagation()}>
                         <div style={{display:'flex',gap:4,alignItems:'center'}}>

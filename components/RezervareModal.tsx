@@ -1,7 +1,7 @@
 'use client'
 import { oreRezervare, textOre } from '@/lib/oreRezervare'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { supabase, normalizeWaPhone, pretRezervareText, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_DECONT_LABEL, STATUS_FACTURARE_LABEL, numVal, numInput, type Apartament } from '@/lib/supabase'
+import { supabase, normalizeWaPhone, pretRezervareText, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_DECONT_LABEL, STATUS_FACTURARE_LABEL, numVal, numInput, areDecontProprietar, type Apartament } from '@/lib/supabase'
 import { X, Minus, Plus, Hash, ChevronDown, FileText, ExternalLink, Loader2, Moon, AlertTriangle, Phone, MessageCircle, Globe, Handshake, CircleDot, CalendarDays, Wallet, Receipt, History } from 'lucide-react'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
 import { localitatiJudet, loadExtraLocs } from '@/lib/locatii-romania'
@@ -499,6 +499,9 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   const telWa = (() => { const n = normalizeWaPhone(String(editing.telefon_client || '')); return n.replace(/\D/g, '').length >= 8 ? n : '' })()
   const cod = COD_CANAL[editing.canal] || { label: 'Cod rezervare platformă', ph: 'nr. rezervării de la platformă' }
   const procentAdmin = Number((apt as any)?.comision_procent || 20)
+  // decont proprietar doar la apartamentele pe comision; la ale noastre: venitul net = brut - comisionul platformei - costuri
+  const cuDecont = !!editing.apartament_id && areDecontProprietar(apt as any)
+  const venitNet = Math.round(((Number(editing.valoare_bruta) || 0) - comision - totalCosturi) * 100) / 100
   const pePerNoapte = nopti > 0 ? (Number(editing.valoare_bruta) || 0) / nopti : 0
   const noptiIntre = (ci: string, co: string) => ci && co ? Math.max(0, Math.round((new Date(co).getTime() - new Date(ci).getTime()) / 86400000)) : 0
   const total = (pret: number, n: number) => Math.round(pret * n * 100) / 100
@@ -949,7 +952,16 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               </div>
             </Group>
 
-            {editing.apartament_id && calcul && (
+            {editing.apartament_id && !cuDecont && (
+              <Group title="Venit net">
+                <div className="rz-total" data-venit-net>
+                  <span>Rămâne la noi{comision > 0 || totalCosturi > 0 ? ` (după ${[comision > 0 && 'comisionul platformei', totalCosturi > 0 && 'costuri'].filter(Boolean).join(' și ')})` : ''}</span>
+                  <b>{fmt(venitNet)} {moneda}</b>
+                </div>
+                <div className="rz-note" style={{ marginTop: 6 }}>Apartament al nostru — fără decont către proprietar. Decontul apare doar la apartamentele pe comision (setat în Apartamente).</div>
+              </Group>
+            )}
+            {cuDecont && calcul && (
               <Group title="Decont proprietar">
                 <div className="rz-rows">
                   <div><span>Bază calcul</span><b>{fmt(calcul.baza)} {moneda}</b></div>
@@ -1230,8 +1242,14 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 {comision > 0 && <div><span>Comision platformă</span><b style={{ color: C.red }}>−{fmt(comision)} {moneda}</b></div>}
                 {totalCosturi > 0 && <div><span>Costuri</span><b style={{ color: C.red }}>−{fmt(totalCosturi)} {moneda}</b></div>}
               </div>
-              {editing.apartament_id && calcul && (
-                <div className="rz-total" style={{ marginTop: 10 }}>
+              {editing.apartament_id && !cuDecont && (
+                <div className="rz-total" data-rezumat-net style={{ marginTop: 10 }}>
+                  <span>Rămâne la noi (net)</span>
+                  <b>{fmt(venitNet)} {moneda}</b>
+                </div>
+              )}
+              {cuDecont && calcul && (
+                <div className="rz-total" data-rezumat-decont style={{ marginTop: 10 }}>
                   <span>De virat proprietarului{editing.platit_proprietar ? ' · ✓ plătit' : ''}</span>
                   <b>{fmt(calcul.suma_proprietar)} {moneda}</b>
                 </div>
@@ -1242,7 +1260,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               <div className="rz-status">
                 <span>Rezervare</span><Segmented value={editing.status_rezervare} options={STATUS_REZERVARE_LABEL} tones={TON_REZ} onChange={v => set({ status_rezervare: v })} />
                 <span>Plată</span><Segmented value={editing.status_plata} options={STATUS_PLATA_LABEL} tones={TON_PLATA} onChange={v => set({ status_plata: v })} />
-                <span>Decont</span><Segmented value={editing.status_decont} options={STATUS_DECONT_LABEL} tones={TON_DECONT} onChange={v => set({ status_decont: v })} />
+                {cuDecont && <><span>Decont</span><Segmented value={editing.status_decont} options={STATUS_DECONT_LABEL} tones={TON_DECONT} onChange={v => set({ status_decont: v })} /></>}
                 <span>Facturare</span><Segmented value={editing.status_facturare || 'nefacturat'} options={STATUS_FACTURARE_LABEL} tones={TON_FACT} onChange={v => set({ status_facturare: v })} />
               </div>
               {/* culoarea in calendar - la Airbnb / Booking acopera jumatate din bara, cealalta ramane culoarea platformei */}

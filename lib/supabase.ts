@@ -200,6 +200,12 @@ export function calculeazaDecont(
   return { baza: Math.round(baza*100)/100, comision: Math.round(comision*100)/100, suma_proprietar: Math.round(suma_proprietar*100)/100 }
 }
 
+// Decont proprietar DOAR la apartamentele pe comision (cerut direct, 08.12: „decont proprietari sunt doar 2-3 locații, 4-5
+// maxim, restul sunt ale noastre” - CG40, VM07, Cherry 2, Cherry 3, Comfy & Chic). Regula = tipul de comision din fișa
+// apartamentului: „Fără comision” = al nostru (fără decont, doar comisionul platformei); un apartament nou pe comision
+// primește decont când i se setează comisionul în Apartamente.
+export const areDecontProprietar = (a?: { comision_tip?: string | null } | null) => !!a?.comision_tip && a.comision_tip !== 'fara_comision'
+
 export const CANALE_LABEL: Record<string, string> = { booking:'Booking.com', airbnb:'Airbnb', direct:'Direct', telefon:'Telefon', whatsapp:'WhatsApp', site:'Site propriu' }
 export const STATUS_REZERVARE_LABEL: Record<string, string> = { cerere:'Cerere', confirmata:'Confirmată', anulata:'Anulată', finalizata:'Finalizată' }
 export const STATUS_PLATA_LABEL: Record<string, string> = { neplatit:'Neplatit', avans:'Avans', achitat:'Achitat' }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabase } from '@/lib/supabase'
+import { supabase, areDecontProprietar } from '@/lib/supabase'
 import { rezervareDublata, pretPeNoapte } from '@/lib/dublare'
 import { agregaActivitate } from '@/lib/analizaActivitate'
 import { MSG_RECENZIE_FB } from '@/lib/sugestii'
@@ -329,9 +329,11 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       return { rezultate: (data || []).map(compact), nr: (data || []).length }
     }
     case 'detalii_rezervare': {
-      const { data, error } = await supabase.from('rezervari').select('*, apartament:apartamente(nota,nume,adresa,zona,capacitate_max,pret_standard,link_site,instructiuni_checkin)').eq('id', a.rezervare_id).maybeSingle()
+      const { data, error } = await supabase.from('rezervari').select('*, apartament:apartamente(nota,nume,adresa,zona,capacitate_max,pret_standard,link_site,instructiuni_checkin,comision_tip)').eq('id', a.rezervare_id).maybeSingle()
       if (error || !data) return { eroare: 'Rezervarea nu există' }
-      return { ...compact(data), apartament_detalii: data.apartament, decont: { comision_administrator: data.comision_administrator, suma_proprietar: data.suma_proprietar, status_decont: data.status_decont }, observatii_complete: data.observatii }
+      return { ...compact(data), apartament_detalii: data.apartament, // decont doar la apartamentele pe comision; la ale noastre: venitul net (fără proprietar de plătit)
+        ...(areDecontProprietar(data.apartament) ? { decont: { comision_administrator: data.comision_administrator, suma_proprietar: data.suma_proprietar, status_decont: data.status_decont } }
+          : { venit_net_al_nostru: data.suma_proprietar, fara_decont: 'apartament al nostru - nu are decont către proprietar' }), observatii_complete: data.observatii }
     }
     case 'disponibilitate': {
       if (!ISO.test(a.checkin || '') || !ISO.test(a.checkout || '') || a.checkout <= a.checkin) return { eroare: 'Date invalide (YYYY-MM-DD, checkout după checkin)' }

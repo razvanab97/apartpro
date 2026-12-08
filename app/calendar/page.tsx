@@ -5,7 +5,7 @@ import { textOre } from '@/lib/oreRezervare'
 import { useEffect, useState, useRef } from 'react'
 import { CHEIE_BLOCARI, parseBlocari, blocataIn, type Blocare } from '@/lib/blocariProprietar'
 import { pregatesteCaptura, citesteRezervare, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
-import { supabase } from '@/lib/supabase'
+import { supabase, areDecontProprietar } from '@/lib/supabase'
 import { waLink, msgConfirmareRezervare } from '@/lib/mesajeWhatsapp'
 import { PageHeader } from '@/components/Layout'
 import { ChevronLeft, ChevronRight, MessageCircle, X, Plus, Check, Loader, Pencil } from 'lucide-react'
@@ -1555,7 +1555,7 @@ Echipa AB Homes Iași`)}
             </div>
           )}
 
-          {tooltip.rez.apartament?.proprietar_id && (
+          {tooltip.rez.apartament?.proprietar_id && areDecontProprietar(tooltip.rez.apartament as any) && (
             <div style={{ display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:10,padding:'7px 10px',borderRadius:7,background: tooltip.rez.platit_proprietar?'rgba(74,222,128,0.06)':'rgba(248,113,113,0.06)',border:`1px solid ${tooltip.rez.platit_proprietar?'rgba(74,222,128,0.2)':'rgba(248,113,113,0.15)'}` }}>
               <span style={{ fontSize:11,color: tooltip.rez.platit_proprietar?'#4ADE80':'rgba(248,113,113,0.75)',fontWeight:600 }}>
                 {tooltip.rez.platit_proprietar ? `✓ Plătit proprietar${tooltip.rez.suma_platita_proprietar!=null?` (${Number(tooltip.rez.suma_platita_proprietar).toLocaleString('ro-RO')} RON)`:''}` : '✕ Neplătit proprietar'}
