@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { clientFacturaDinFisa, type Fisa } from '@/lib/fisaCazare'
+import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta, type Fisa } from '@/lib/fisaCazare'
 import { clientDinFisa } from '@/lib/fisaFactura'
 
 // Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
@@ -86,6 +86,33 @@ export async function salveazaFacturaPF(rezId: string, f: Fisa): Promise<{ scris
   if (vechi && (vechi.pj || vechi.umbrela || String(vechi.localitate || '').trim())) return { scris: false, motiv: 'exista' }
   const { error } = await supabase.from('setari').upsert({ cheie: `client_factura_${rezId}`, valoare: JSON.stringify({ ...(vechi || {}), ...nou }) }, { onConflict: 'cheie' })
   return error ? { scris: false, motiv: error.message } : { scris: true, client: nou }
+}
+
+// Update 371: fișa precompletată din buletinul citit la crearea rezervării (Asistent / Calendar). Nu e „completată”
+// (completata_la rămâne gol): oaspetele mai confirmă doar scopul și ce mai are nevoie. Nu scrie peste o fișă deja
+// completată; domiciliul trece și în datele de facturare (aceeași regulă ca la fișa completată).
+export async function salveazaPrecompletare(rezId: string, f: Fisa): Promise<string | null> {
+  const st = await citesteFisa(rezId)
+  if (st === TABEL_LIPSA) return 'Tabelul fișelor nu există încă'
+  if (st?.completata_la) return 'Fișa e deja completată'
+  if (DEMO) { mem.set(rezId, { ...mem.get(rezId), date: f, completata_la: '' }); return null }
+  const { error } = await supabase.from('fise_cazare').upsert({ rezervare_id: rezId, date: f, completata_la: null }, { onConflict: 'rezervare_id' })
+  if (error) return error.message
+  await salveazaFacturaPF(rezId, f).catch(() => null)
+  return null
+}
+
+// fișa scurtă a oaspetelui (Update 371): datele precompletate + scopul + ce mai are nevoie + acordul
+export async function completeazaScurt(rezId: string, x: { scop?: any; nevoi?: any; acord?: any }): Promise<{ ok: boolean; eroare?: string; campuri?: string[] }> {
+  const st = await citesteFisa(rezId)
+  if (!st || st === TABEL_LIPSA || st.completata_la || !precompletareCompleta(st.date)) return { ok: false, eroare: 'Fișa scurtă nu mai e valabilă — reîncărcați pagina' }
+  const f = curataFisa({ ...st.date, scop: x.scop, nevoi: x.nevoi, acord: x.acord === true })
+  const e = valideazaFisa(f)
+  if (Object.keys(e).length) return { ok: false, eroare: 'Fișa nu e completă', campuri: Object.keys(e) }
+  const err = await salveazaFisa(rezId, f)
+  if (err) return { ok: false, eroare: 'Nu am putut salva fișa — scrieți-ne pe WhatsApp' }
+  await salveazaFacturaPF(rezId, f).catch(() => null)
+  return { ok: true }
 }
 
 export function stergeFisaDemo(rezId: string) { if (DEMO) mem.delete(rezId) }

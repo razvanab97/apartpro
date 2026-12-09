@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
-import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF } from '@/lib/fisaCazareServer'
+import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF, completeazaScurt } from '@/lib/fisaCazareServer'
 import { GET as firmaAnaf } from '@/app/api/firma/route'
 import { POST as scanCi } from '@/app/api/scan-ci/route'
 
@@ -39,6 +39,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     const d = await r.json().catch(() => ({}))
     if (!r.ok) return NextResponse.json({ ok: false, eroare: d?.error || 'Căutarea a eșuat' }, { headers: fara })
     return NextResponse.json({ ok: true, firma: d }, { headers: fara })
+  }
+
+  // fișa scurtă (datele din buletin le avem deja, Update 371): doar scopul, ce mai trebuie și acordul
+  if (corp?.scurt && typeof corp.scurt === 'object') {
+    const r = await completeazaScurt(rez.id, corp.scurt)
+    return NextResponse.json(r, { status: r.ok ? 200 : r.campuri ? 400 : 409, headers: fara })
   }
 
   const f = curataFisa(corp?.fisa)

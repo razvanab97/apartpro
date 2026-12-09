@@ -143,7 +143,13 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
     const editing = { ...p, moneda: p.moneda || 'RON', status_rezervare: 'confirmata', status_decont: 'nedecontat', status_facturare: 'nefacturat' }
     const { data, error } = await scrieRezervare(payloadRezervare(editing, apts), null, 'asistent', 'id')
     if (error) throw new Error(error.message)
-    return { text: `rezervare creată [[rez:${data.id}|${p.nume_client} · ${p.data_checkin} → ${p.data_checkout}]]`, undo: { tip: 'creare', id: data.id } }
+    // Update 371: datele din buletinul atașat -> fișa de cazare precompletată (oaspetele mai confirmă doar scopul)
+    let fisa = ''
+    if ((c as any).fisaAct) {
+      const r = await fetch(`/api/fisa-admin/${data.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ precompletare: (c as any).fisaAct, sursa: 'asistent' }) }).then(x => x.json()).catch(() => null)
+      fisa = r?.ok ? (r.completa ? ' · datele din buletin salvate în fișa de cazare (oaspetele confirmă doar scopul)' : ' · datele din act salvate, dar incomplete: oaspetele completează fișa întreagă') : ` · fișa de cazare NU s-a salvat (${r?.eroare || 'eroare'})`
+    }
+    return { text: `rezervare creată [[rez:${data.id}|${p.nume_client} · ${p.data_checkin} → ${p.data_checkout}]]${fisa}`, undo: { tip: 'creare', id: data.id } }
   }
   // rezervare temporară (Update 316): intră în blocările calendarului ca „ținută temporar” și expiră singură după N ore
   if (c.actiune === 'temporar') {

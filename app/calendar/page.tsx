@@ -222,6 +222,7 @@ export default function CalendarPage() {
   const [editId, setEditId] = useState<string|null>(null)
   const [confirmareId, setConfirmareId] = useState<string|null>(null)
   const [ciPreview, setCiPreview] = useState<string|null>(null)
+  const [ciAct, setCiAct] = useState<any>(null)   // Update 371: tot ce s-a citit de pe act -> fișa de cazare precompletată
   const [scanningCI, setScanningCI] = useState(false)
   const [ciScanError, setCiScanError] = useState<string|null>(null)
   const ciRef = useRef<HTMLInputElement>(null)
@@ -289,7 +290,7 @@ export default function CalendarPage() {
 
   function prevMonth(){ if(month===0){setMonth(11);setYear(y=>y-1)}else setMonth(m=>m-1); clearSel() }
   function nextMonth(){ if(month===11){setMonth(0);setYear(y=>y+1)}else setMonth(m=>m+1); clearSel() }
-  function clearSel(){ setDragStart(null);setDragEnd(null);setIsDragging(false);setPanel(null);setPanelDay(null);setSelectedDay(null);setCiPreview(null);setSaveError(null) }
+  function clearSel(){ setDragStart(null);setDragEnd(null);setIsDragging(false);setPanel(null);setPanelDay(null);setSelectedDay(null);setCiPreview(null);setCiAct(null);setSaveError(null) }
 
   const isCurrentMonth  = month===todayMon && year===todayYear
   const occupiedToday   = isCurrentMonth ? apts.filter(a=>getRez(a.id,todayDay)).length : 0
@@ -309,7 +310,7 @@ export default function CalendarPage() {
     const co = isoDate(year,month,to+1)
     setNewRez({ aptId, nume:'', telefon:'', pret:'', moneda:'RON', checkin:ci, checkout:co, cnp:'', notite:'', persoane:'' })
     setGrup([]); setOaspete0({ oaspete:'', telefon:'' })
-    setCiPreview(null)
+    setCiPreview(null); setCiAct(null)
     setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
     setPanel('new')
   }
@@ -389,6 +390,9 @@ export default function CalendarPage() {
       setLastNrRez(codGrup ? `${codGrup} (${linii.length} apartamente)` : nrRez)
       if(holdConvertit){ const hid=holdConvertit; setHoldConvertit(null); await scrieMentenante(l=>l.map(x=>x.id===hid?{...x,rezolvata_la:new Date().toISOString()}:x)) }
       setLastSaved(saved)
+      // Update 371: rezervare cu buletinul scanat (nu la grup: acolo oaspeții diferă) -> fișa de cazare precompletată
+      if(ciAct && !codGrup && (ciAct.cnp || ciAct.numar)){ const act={ ...ciAct, cnp: String(newRez.cnp||'').replace(/\D/g,'') || ciAct.cnp }; setCiAct(null)
+        await fetch(`/api/fisa-admin/${saved.id}`,{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ precompletare: act, sursa:'calendar' }) }).catch(()=>null) }
       await load()
       setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null); setGrup([]); setOaspete0({ oaspete:'', telefon:'' }) }, 4000)
     }
@@ -482,6 +486,7 @@ export default function CalendarPage() {
       const data = await res.json()
       if (data.success && (data.nume || data.cnp)) {
         setNewRez(prev => ({ ...prev, nume: prev.nume || data.nume || prev.nume, cnp: data.cnp || prev.cnp }))
+        setCiAct({ tip_act: data.tip_act, nume: data.nume, cnp: data.cnp_verificat ? data.cnp : '', serie: data.serie, numar: data.numar, tara: data.tara, judet: data.judet, localitate: data.localitate, strada: data.strada })
       } else {
         setCiScanError('Nu am putut citi datele din poză — completează manual')
       }
@@ -1237,7 +1242,7 @@ export default function CalendarPage() {
                             <Loader size={14} style={{ animation:'spin 1s linear infinite' }}/>Se scanează...
                           </div>
                         )}
-                        <button onClick={()=>{setCiPreview(null);setCiScanError(null)}} style={{ position:'absolute',top:4,right:4,background:'rgba(0,0,0,0.6)',border:'none',borderRadius:4,color:'#fff',cursor:'pointer',padding:'2px 6px',fontSize:10 }}>✕</button>
+                        <button onClick={()=>{setCiPreview(null);setCiScanError(null);setCiAct(null)}} style={{ position:'absolute',top:4,right:4,background:'rgba(0,0,0,0.6)',border:'none',borderRadius:4,color:'#fff',cursor:'pointer',padding:'2px 6px',fontSize:10 }}>✕</button>
                       </div>
                     : <button onClick={()=>ciRef.current?.click()}
                         style={{ width:'100%',padding:'9px',borderRadius:8,border:'1px dashed rgba(124,58,237,0.3)',background:'rgba(124,58,237,0.05)',color:'rgba(167,139,250,0.6)',fontSize:12,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:7 }}>

@@ -624,7 +624,11 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   // fișa de cazare în istoric (cerut direct: „la istoric să vedem și când s-a completat fișa de cazare, la ce oră, în ce zi”)
   const evFisa: Eveniment[] = []
   if (fisaRez?.completata_la) { const d = fisaRez.date || {}; evFisa.push({ la: fisaRez.completata_la, pana_la: fisaRez.completata_la, tip: 'fisa', sursa: 'fisa',
-    randuri: [{ icon: '📋', text: `Fișa de cazare completată de oaspete${d.pj && d.firma?.denumire ? ` · factură pe firmă: ${d.firma.denumire}` : ''}`, ton: 'bun' }] }) }
+    randuri: [{ icon: '📋', text: `${d.precompletata ? 'Fișa scurtă confirmată de oaspete (datele din buletin erau salvate)' : 'Fișa de cazare completată de oaspete'}${d.pj && d.firma?.denumire ? ` · factură pe firmă: ${d.firma.denumire}` : ''}`, ton: 'bun' },
+      ...(d.nevoi ? [{ icon: '💬', text: `Mai are nevoie: ${d.nevoi}`, ton: 'neutru' as const }] : [])] }) }
+  // Update 371: datele din buletin salvate ca fișă la crearea rezervării
+  if (fisaRez?.date?.precompletata?.la) evFisa.push({ la: fisaRez.date.precompletata.la, pana_la: fisaRez.date.precompletata.la, tip: 'fisa', sursa: 'aplicatie',
+    randuri: [{ icon: '🪪', text: `Datele din buletin salvate în fișa de cazare (${fisaRez.date.precompletata.sursa === 'calendar' ? 'din Calendar' : 'de Asistent'}) — oaspetele confirmă doar scopul`, ton: 'neutru' }] })
   if (fisaRez?.fara_fisa && fisaRez.fara_fisa_la) evFisa.push({ la: fisaRez.fara_fisa_la, pana_la: fisaRez.fara_fisa_la, tip: 'fisa_urgenta', sursa: 'aplicatie',
     randuri: [{ icon: '🔓', text: 'Acces fără fișă deblocat (urgență)', ton: 'neutru' }] })
   const evIst = ist.stare === 'ok' ? [...evenimente(ist.intrari, numeApt, moneda), ...evFisa].sort((a, b) => Date.parse(b.la) - Date.parse(a.la)) : []

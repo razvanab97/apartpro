@@ -18,6 +18,11 @@ export type Fisa = {
   // rezervarea e pe PF” -> la salvare firma se scrie și în setari client_factura_<rezervare> (pj: true)
   pj?: boolean
   firma?: FirmaFisa
+  // Update 371 (cerut direct: „pentru cei pentru care fac rezervarea direct din aplicație, cu buletin, să le ia agentul direct
+  // datele de identificare, CNP și adresa, și să le salveze; fișa de cazare nu mai are decât confirmarea de ce vin și dacă mai
+  // trebuie ceva”): fișa precompletată la crearea rezervării (Asistent / Calendar) + ce mai are nevoie oaspetele
+  nevoi?: string
+  precompletata?: { la: string; sursa: string }
 }
 export type FirmaFisa = { cui: string; denumire: string; regCom: string; platitorTva: boolean; judet: string; localitate: string; adresa: string }
 export const firmaGoala = (): FirmaFisa => ({ cui: '', denumire: '', regCom: '', platitorTva: false, judet: '', localitate: '', adresa: '' })
@@ -61,6 +66,8 @@ export function curataFisa(x: any): Fisa {
     cnp: eRomania(tara) ? s(x?.cnp, 20).replace(/\D/g, '') : s(x?.cnp, 20).replace(/\s/g, '').toUpperCase(),
     scop: ['turism', 'afaceri', 'altul'].includes(x?.scop) ? x.scop : 'turism', acord: x?.acord === true,
     ...(x?.din_act && typeof x.din_act === 'object' ? { din_act: curataDinAct(x.din_act) } : {}),
+    ...(s(x?.nevoi, 600) ? { nevoi: String(x.nevoi).replace(/[ \t]+/g, ' ').trim().slice(0, 600) } : {}),
+    ...(x?.precompletata && typeof x.precompletata === 'object' ? { precompletata: { la: s(x.precompletata.la, 30), sursa: s(x.precompletata.sursa, 20) } } : {}),
     ...(x?.pj === true ? { pj: true, firma: { cui: cuiCurat(x?.firma?.cui), denumire: s(x?.firma?.denumire, 160), regCom: s(x?.firma?.regCom, 40), platitorTva: x?.firma?.platitorTva === true,
       judet: s(x?.firma?.judet, 60), localitate: s(x?.firma?.localitate, 80), adresa: s(x?.firma?.adresa, 200) } } : {}) }
 }
@@ -91,3 +98,32 @@ export function areDateAct(r: { canal?: string | null; observatii?: string | nul
   if (cnp && cnpValid(cnp[1])) return true
   return /Pa[șs]aport:\s*[A-Z0-9]{5,}/i.test(o)
 }
+
+// ── Fișa precompletată din actul citit la crearea rezervării (Update 371) ──
+// a = ce s-a citit de pe buletin / pașaport (Asistent: din poza atașată; Calendar: /api/scan-ci)
+export type ActCitit = { nume?: string; cnp?: string; tip_act?: string; serie?: string; numar?: string; tara?: string; judet?: string; localitate?: string; strada?: string }
+const TARA_ACT: Record<string, string> = { ROU: 'România', MDA: 'Republica Moldova', ITA: 'Italia', DEU: 'Germania', FRA: 'Franța', GBR: 'Regatul Unit', ESP: 'Spania',
+  ISR: 'Israel', TUR: 'Turcia', UKR: 'Ucraina', USA: 'SUA', BGR: 'Bulgaria', HUN: 'Ungaria', GRC: 'Grecia', AUT: 'Austria', NLD: 'Țările de Jos', POL: 'Polonia', BEL: 'Belgia' }
+export function fisaDinAct(a: ActCitit, numeRezervare: string, sursa: string, la = new Date().toISOString()): Fisa {
+  const s = (v: any, n = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+  const pasaport = a.tip_act === 'pasaport'
+  const tara = s(a.tara, 3).toUpperCase() || (pasaport ? '' : 'ROU')
+  const parti = (s(a.nume) || s(numeRezervare)).split(' ').filter(Boolean)
+  const cnp = s(a.cnp, 20).replace(/\D/g, ''), nr = s(a.numar, 14).replace(/\s/g, '').toUpperCase()
+  const romania = tara === 'ROU' || !tara
+  const loc = s(a.localitate, 80), jud = s(a.judet, 60)
+  return {
+    nume: parti.length > 1 ? parti[parti.length - 1] : parti[0] || '', prenume: parti.length > 1 ? parti.slice(0, -1).join(' ') : '',
+    // buletin -> domiciliul e în țara actului; pașaportul nu are adresă (rămâne de completat de oaspete)
+    tara_domiciliu: pasaport && !loc ? '' : TARA_ACT[tara] || (romania ? 'România' : tara),
+    localitate: [loc, jud && fd(jud) !== fd(loc) ? `jud. ${jud}` : ''].filter(Boolean).join(', '), adresa: s(a.strada, 200),
+    cnp: romania ? (cnpValid(cnp) ? cnp : '') : nr,
+    scop: 'turism', acord: false,
+    din_act: curataDinAct({ tip_act: pasaport ? 'pasaport' : 'buletin', serie: a.serie, numar: nr, tara, cnp, judet: jud, localitate: loc, strada: a.strada, nume: a.nume, citit_la: la }),
+    precompletata: { la, sursa },
+  }
+}
+// precompletarea ține loc de fișă doar dacă are TOT ce cere legea (nume, CNP / nr. act, domiciliul); acordul îl dă oaspetele
+export const precompletareCompleta = (f: Fisa | null | undefined) => !!f?.precompletata && Object.keys(valideazaFisa({ ...f, acord: true })).length === 0
+// pe pagina oaspetelui nu trimitem CNP-ul / adresa întreagă (linkul poate fi trimis mai departe): doar cât să-și recunoască datele
+export const ascundeCnp = (c: string) => { const x = String(c || ''); return x.length > 4 ? '•'.repeat(Math.min(9, x.length - 4)) + x.slice(-4) : x }

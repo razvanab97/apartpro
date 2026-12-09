@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { eGazdaGhid } from '@/lib/gazdeGhid'
-import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, TABEL_LIPSA } from '@/lib/fisaCazareServer'
+import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA } from '@/lib/fisaCazareServer'
+import { fisaDinAct, precompletareCompleta } from '@/lib/fisaCazare'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): starea fișei și butonul de urgență „acces fără fișă”.
 // DOAR din aplicația internă: pe adresa oaspeților ruta nu există (middleware) și cererea trebuie să vină din aceeași origine.
@@ -18,14 +19,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const rez = await rezervareDinToken(token)
   const st = await citesteFisa(token)
   if (st === TABEL_LIPSA) return NextResponse.json({ ok: true, oprit: true }, { headers: fara })
-  return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, date: st?.completata_la ? st.date : null,
+  const pre = !st?.completata_la && precompletareCompleta(st?.date)
+  return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, date: st?.completata_la || pre ? st!.date : null, precompletata: pre,
     fara_fisa: !!st?.fara_fisa, fara_fisa_la: st?.fara_fisa_la || null }, { headers: fara })
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   if (!permis(req) || !req.headers.get('origin')) return NextResponse.json({ ok: false }, { status: 403, headers: fara })
   const { token } = await params
-  const { urgenta } = await req.json().catch(() => ({}))
+  const corp = await req.json().catch(() => ({}))
+  // Update 371: datele din buletinul citit la crearea rezervării (Asistent / Calendar) -> fișa precompletată
+  if (corp?.precompletare && typeof corp.precompletare === 'object') {
+    const rez = await rezervareDinToken(token)
+    if (!rez) return NextResponse.json({ ok: false, eroare: 'Rezervare negăsită' }, { status: 400, headers: fara })
+    const f = fisaDinAct(corp.precompletare, rez.nume_client || '', String(corp.sursa || 'aplicatie').slice(0, 20))
+    const e = await salveazaPrecompletare(token, f)
+    return NextResponse.json(e ? { ok: false, eroare: e } : { ok: true, completa: precompletareCompleta(f) }, { headers: fara })
+  }
+  const { urgenta } = corp
   if (typeof urgenta !== 'boolean' || !(await rezervareDinToken(token))) return NextResponse.json({ ok: false, eroare: 'Cerere invalidă' }, { status: 400, headers: fara })
   const e = await setUrgenta(token, urgenta)
   return NextResponse.json(e ? { ok: false, eroare: e } : { ok: true }, { headers: fara })

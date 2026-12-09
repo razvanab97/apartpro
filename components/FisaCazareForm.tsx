@@ -5,7 +5,9 @@ import { fisaGoala, firmaGoala, valideazaFisa, eRomania, cuiCurat, type Fisa, ty
 // Pasul 1 din linkul personal al rezervării: fișa de cazare (RO / EN), în stilul ghidului de check-in.
 // După trimiterea fișei valide pagina se reîncarcă și serverul arată ghidul cu datele de acces (pasul 2).
 
-type P = { token: string; demo: boolean; titlu: string; fundal: string; telefon: string; checkin: string; checkout: string; ore: [string, string]; prenume: string; nume: string }
+type P = { token: string; demo: boolean; titlu: string; fundal: string; telefon: string; checkin: string; checkout: string; ore: [string, string]; prenume: string; nume: string
+  // Update 371: datele din buletin le avem deja (rezervare făcută din aplicație cu buletinul) -> doar scopul + ce mai trebuie
+  scurt?: { nume: string; cnp: string; pasaport: boolean; localitate: string; tara: string } }
 
 const T = {
   ro: { pas1: 'Fișa de cazare', pas2: 'Datele de acces', h: 'Înainte de sosire', intro: 'Conform legii, fiecare oaspete completează la sosire fișa de cazare; datele se folosesc și pentru factură. Durează un minut — după ce o trimiteți, apar imediat datele de acces (adresa, codurile, Wi-Fi-ul).',
@@ -85,7 +87,12 @@ const X = {
     fact: 'Factura', pf: 'Persoană fizică', pfSub: 'pe numele meu', pj: 'Persoană juridică', pjSub: 'pe firmă (CUI)', cui: 'CUI firmă', cuiSub: 'Cu sau fără RO — completăm restul de la ANAF.', cauta: 'Caută',
     cautand: 'Caut…', gasita: '✓ Firma găsită la ANAF — verificați datele.', denumire: 'Denumirea firmei', regCom: 'Nr. Reg. Comerțului', locF: 'Localitatea sediului', judF: 'Județul', adrF: 'Adresa sediului',
     errCui: 'CUI invalid', pjNota: 'Factura se emite pe firmă; datele dumneavoastră de mai sus rămân pentru fișa de cazare (obligatorie prin lege).',
-    inactiva: 'Atenție: firma apare inactivă la ANAF.', radiata: 'Atenție: firma apare radiată la ANAF.' },
+    inactiva: 'Atenție: firma apare inactivă la ANAF.', radiata: 'Atenție: firma apare radiată la ANAF.',
+    scH: 'Încă un pas scurt', scIntro: 'Datele din buletin le avem deja de la rezervare. Mai confirmați doar scopul călătoriei și ne spuneți dacă aveți nevoie de ceva — apoi apar datele de acces.',
+    scDate: 'Datele dumneavoastră — le avem deja', scDateSub: 'Preluate din actul de identitate trimis la rezervare.', scGresit: 'Ceva nu e corect? Scrieți-ne pe WhatsApp',
+    scNume: 'Nume', scCnp: 'CNP', scPas: 'Pașaport', scDom: 'Domiciliu', scNevoi: 'Mai aveți nevoie de ceva?', scNevoiSub: 'Opțional — ex. ora sosirii, pat suplimentar, pătuț, parcare, factură pe firmă.',
+    scNevoiPh: 'Scrieți aici (opțional)', scAcord: 'Confirm că datele de mai sus sunt corecte. Am citit temeiul legal și informarea privind protecția datelor (GDPR) și accept regulile locației.',
+    scTrimite: 'Confirmă și vezi datele de acces →' },
   en: { nopti: (n: number) => n === 1 ? '1 night' : `${n} nights`, rapid: 'Fastest', manual: 'or fill in manually', fisa: 'Registration form',
     legalScurt: 'These details are required by law for the guest register and for your invoice — every booking is invoiced, even if you do not need one.',
     chips: ['📋 Guest register', '🧾 Invoicing', '🔒 GDPR'], detalii: 'Legal details', ascunde: 'Hide details',
@@ -93,7 +100,12 @@ const X = {
     fact: 'Invoice', pf: 'Individual', pfSub: 'in my name', pj: 'Company', pjSub: 'Romanian company (CUI)', cui: 'Company tax ID (CUI)', cuiSub: 'With or without RO — we fill in the rest from ANAF.', cauta: 'Search',
     cautand: 'Searching…', gasita: '✓ Company found at ANAF — please check the details.', denumire: 'Company name', regCom: 'Trade register no.', locF: 'City (registered office)', judF: 'County', adrF: 'Registered office address',
     errCui: 'Invalid tax ID', pjNota: 'The invoice is issued to the company; your details above are still needed for the registration form (required by law).',
-    inactiva: 'Note: the company is listed as inactive at ANAF.', radiata: 'Note: the company is listed as deregistered at ANAF.' },
+    inactiva: 'Note: the company is listed as inactive at ANAF.', radiata: 'Note: the company is listed as deregistered at ANAF.',
+    scH: 'One quick step', scIntro: 'We already have your ID details from the booking. Just confirm the purpose of your trip and tell us if you need anything — then your access details appear.',
+    scDate: 'Your details — we already have them', scDateSub: 'Taken from the ID document sent with your booking.', scGresit: 'Something not right? Message us on WhatsApp',
+    scNume: 'Name', scCnp: 'Personal no. (CNP)', scPas: 'Passport', scDom: 'Home', scNevoi: 'Do you need anything else?', scNevoiSub: 'Optional — e.g. arrival time, extra bed, baby cot, parking, company invoice.',
+    scNevoiPh: 'Write here (optional)', scAcord: 'I confirm the details above are correct. I have read the legal basis and the data protection (GDPR) notice and accept the house rules.',
+    scTrimite: 'Confirm and see access details →' },
 }
 
 const CSS = `
@@ -180,6 +192,12 @@ const CSS = `
 .fc-acord{display:flex!important;flex-direction:row!important;gap:12px!important;align-items:flex-start;cursor:pointer;font-weight:600;font-size:14.5px;line-height:1.45;color:var(--ink)}
 .fc-acord input{width:22px;height:22px;flex-shrink:0;margin-top:1px;accent-color:var(--acc);-webkit-appearance:auto;appearance:auto;padding:0}
 .fc-acord.err span{color:var(--red)}
+.fc textarea{width:100%;min-height:92px;padding:13px 14px;border-radius:14px;border:1.5px solid var(--line2);background:var(--field);color:var(--ink);font:600 15px/1.45 var(--body);outline:none;resize:vertical}
+.fc textarea:focus{border-color:var(--acc);background:rgba(255,102,0,.06)}
+.fc-have{display:grid;grid-template-columns:max-content 1fr;gap:7px 14px;font-size:14.5px}
+.fc-have dt{color:var(--faint);font-weight:700;font-size:12.5px;letter-spacing:.04em;align-self:center}
+.fc-have dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.fc-have .mono{font-family:var(--mono);letter-spacing:.06em}
 .fc-help{display:block;text-align:center;color:var(--dim);font-weight:700;font-size:14px;text-decoration:none}
 .fc-help u{text-underline-offset:3px}
 .fc-help span{white-space:nowrap}
@@ -272,6 +290,18 @@ export default function FisaCazareForm(p: P) {
     finally { setStare(''); if (fis.current) fis.current.value = '' }
   }
 
+  async function trimiteScurt() {
+    setIncercat(true); setMesaj(null)
+    if (!f.acord) { setMesaj({ ok: false, t: t.lipsa }); return }
+    setStare('trimit')
+    try {
+      const r = await fetch(`/api/fisa/${p.token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scurt: { scop: f.scop, nevoi: f.nevoi || '', acord: f.acord } }) }).then(y => y.json())
+      if (r.ok) { window.location.replace(window.location.pathname); return }
+      setMesaj({ ok: false, t: r.eroare || 'Eroare' })
+    } catch { setMesaj({ ok: false, t: l === 'ro' ? 'Fără conexiune — reîncercați.' : 'No connection — please try again.' }) }
+    setStare('')
+  }
+
   async function trimite() {
     setIncercat(true); setMesaj(null)
     const e = valideazaFisa(f)
@@ -317,8 +347,8 @@ export default function FisaCazareForm(p: P) {
 
         <header className="fc-hero">
           <p className="fc-eye">{p.titlu}</p>
-          <h1>{t.h}</h1>
-          <p className="fc-intro">{t.intro}</p>
+          <h1>{p.scurt ? x.scH : t.h}</h1>
+          <p className="fc-intro">{p.scurt ? x.scIntro : t.intro}</p>
         </header>
 
         <div className="fc-ticket">
@@ -329,6 +359,41 @@ export default function FisaCazareForm(p: P) {
 
         <div className="fc-steps"><span className="on"><i>1</i>{t.pas1}</span><hr /><span><i>2</i>{t.pas2}</span></div>
 
+        {p.scurt ? <>
+          <section className="fc-card" aria-label={x.scDate} data-fisa-scurta>
+            <div className="fc-sec">
+              <h2><i className="okc">✓</i>{x.scDate}</h2>
+              <dl className="fc-have" data-fisa-scurta-date>
+                <dt>{x.scNume}</dt><dd>{p.scurt.nume}</dd>
+                <dt>{p.scurt.pasaport ? x.scPas : x.scCnp}</dt><dd className="mono">{p.scurt.cnp}</dd>
+                {(p.scurt.localitate || p.scurt.tara) && <><dt>{x.scDom}</dt><dd>{[p.scurt.localitate, p.scurt.tara].filter(Boolean).join(', ')}</dd></>}
+              </dl>
+              <div className="sub" style={{ marginTop: 10 }}>{x.scDateSub} <a href={wa} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--acc)' }}>{x.scGresit}</a></div>
+            </div>
+            <div className="fc-sec">
+              <h2><i>1</i>{x.s3}</h2>
+              <div className="fc-seg" role="group" aria-label={t.scop} data-fisa-scurta-scop>
+                {(['turism', 'afaceri', 'altul'] as const).map(y => <button key={y} type="button" aria-pressed={f.scop === y} onClick={() => set('scop', y)}><span aria-hidden>{y === 'turism' ? '🏖️' : y === 'afaceri' ? '💼' : '✳️'}</span>{t[y]}</button>)}
+              </div>
+            </div>
+            <div className="fc-sec">
+              <h2><i>2</i>{x.scNevoi}</h2>
+              <label><textarea data-fisa-nevoi value={f.nevoi || ''} maxLength={600} placeholder={x.scNevoiPh} onChange={e => set('nevoi', e.target.value)} /><span className="sub">{x.scNevoiSub}</span></label>
+            </div>
+            <div className="fc-sec">
+              <h2>{nrSec(3, f.acord)}{x.acordT}</h2>
+              <label className={'fc-acord' + (incercat && !f.acord ? ' err' : '')}>
+                <input type="checkbox" data-fisa-acord checked={f.acord} onChange={e => set('acord', e.target.checked)} />
+                <span>{x.scAcord}</span>
+              </label>
+            </div>
+          </section>
+          <section className="fc-legal" aria-label={t.legalT}>
+            <p>{x.legalScurt}</p>
+            {legalDeschis && <dl>{t.legal.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>}
+            <button type="button" className="fc-more" aria-expanded={legalDeschis} onClick={() => setLegalDeschis(v => !v)}>{legalDeschis ? x.ascunde : `⚖️ ${x.detalii}`}</button>
+          </section>
+        </> : <>
         <section className="fc-legal" aria-label={t.legalT}>
           <p>{x.legalScurt}</p>
           <div className="fc-chips">{x.chips.map(c => <span key={c}>{c}</span>)}</div>
@@ -402,12 +467,19 @@ export default function FisaCazareForm(p: P) {
           </div>
         </section>
 
+        </>}
+
         <a className="fc-help" href={wa} target="_blank" rel="noopener noreferrer">💬 <u>{t.ajutor}</u> · <span>{p.telefon}</span></a>
 
         <div className="fc-bar">
+          {p.scurt ? <>
+            {mesaj && !(mesaj.t === t.lipsa && f.acord) && <div className={'fc-alert' + (mesaj.ok ? ' fc-ok' : '')} role="status">{mesaj.t}</div>}
+            <button type="button" className="fc-go" data-fisa-scurta-trimite disabled={!!stare} onClick={trimiteScurt}>{stare === 'trimit' ? t.trimit : x.scTrimite}</button>
+          </> : <>
           {mesaj && !(mesaj.t === t.lipsa && gata === CHEI.length) && <div className={'fc-alert' + (mesaj.ok ? ' fc-ok' : '')} role="status">{mesaj.t}</div>}
           <div className={'fc-prog' + (gata === CHEI.length ? ' gata' : '')}><span>{x.progres(gata, CHEI.length)}</span><span className="tr"><i style={{ width: `${Math.round(gata / CHEI.length * 100)}%` }} /></span></div>
           <button type="button" className="fc-go" disabled={!!stare} onClick={trimite}>{stare === 'trimit' ? t.trimit : t.trimite}</button>
+          </>}
         </div>
 
         <footer className="fc-foot" aria-labelledby="fc-gdpr-h">
