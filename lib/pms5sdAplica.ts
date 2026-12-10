@@ -1,5 +1,5 @@
 import { supabase, corecteazaTelefon } from '@/lib/supabase'
-import { mutataManual } from '@/lib/mutareManuala'
+import { campuriModificateManual, mutataManual } from '@/lib/mutareManuala'
 import { cuComisionImplicit } from '@/lib/comisionPlatforma'
 import { idsDinObs } from '@/lib/syncFivestar'
 import type { Rezervare5sd } from '@/lib/pms5sd'
@@ -77,9 +77,12 @@ export async function aplicaRezervare5sd(r: Rezervare5sd): Promise<Aplicare> {
   if (gId) {
     const p: Record<string, any> = completari(g, r)
     if (g.status_rezervare === 'anulata') p.status_rezervare = 'confirmata'
-    if (g.data_checkin !== r.checkin) p.data_checkin = r.checkin
-    if (g.data_checkout !== r.checkout) p.data_checkout = r.checkout
-    if (r.total > 0 && r.moneda === 'RON' && String(g.moneda || 'RON').toUpperCase() === 'RON' && Number(g.suma_incasata) !== r.total) { p.suma_incasata = r.total; p.valoare_bruta = r.total }
+    // Update 372: datele / suma schimbate de noi în apartpro nu se rescriu cu cele din 5starDesk
+    const vreaSuma = r.total > 0 && r.moneda === 'RON' && String(g.moneda || 'RON').toUpperCase() === 'RON' && Number(g.suma_incasata) !== r.total
+    const blocate = (g.data_checkin !== r.checkin || g.data_checkout !== r.checkout || vreaSuma) ? await campuriModificateManual(g.id, g) : new Set<string>()
+    if (g.data_checkin !== r.checkin && !blocate.has('data_checkin')) p.data_checkin = r.checkin
+    if (g.data_checkout !== r.checkout && !blocate.has('data_checkout')) p.data_checkout = r.checkout
+    if (vreaSuma && !blocate.has('suma_incasata')) { p.suma_incasata = r.total; p.valoare_bruta = r.total }
     // mutată de noi în apartpro (Update 342) -> nu se semnalează ca nepotrivire
     if (g.apartament_id !== apt.id && g.camera_semnalata !== apt.nota && !(await mutataManual(g.id, g.apartament_id))) { p.camera_semnalata = apt.nota || 'ALT'; p.camera_semnalata_la = la }
     if (!Object.keys(p).length) return out('exista', 'Există deja, identică', g.id)

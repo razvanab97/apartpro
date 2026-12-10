@@ -1,6 +1,6 @@
 import { supabase, corecteazaTelefon } from '@/lib/supabase'
 import { cuComisionImplicit } from '@/lib/comisionPlatforma'
-import { mutataManual } from '@/lib/mutareManuala'
+import { campuriModificateManual, mutataManual } from '@/lib/mutareManuala'
 
 export type SyncResult = {
   total: number
@@ -439,13 +439,19 @@ export async function processOneBooking(b: any, aptByNota: Record<string,string>
         updates.camera_semnalata_la = null
       }
       if (existing[0].status_rezervare !== statusNou) updates.status_rezervare = statusNou
-      if (checkin && existing[0].data_checkin !== checkin) updates.data_checkin = checkin
-      if (checkout && existing[0].data_checkout !== checkout) updates.data_checkout = checkout
+      // Update 372: datele / suma schimbate de noi în apartpro (scurtare, prelungire, preț) nu se mai rescriu cu cele din 5starDesk
+      const vreaDate = (checkin && existing[0].data_checkin !== checkin) || (checkout && existing[0].data_checkout !== checkout)
+      const vreaSuma = totalPret > 0 && Number(existing[0].suma_incasata) !== totalPret && String(existing[0].moneda || 'RON').toUpperCase() === 'RON'
+      const blocate = statusNou !== 'anulata' && (vreaDate || vreaSuma) ? await campuriModificateManual(existing[0].id, existing[0]) : new Set<string>()
+      const pastrate: string[] = []
+      if (checkin && existing[0].data_checkin !== checkin) { if (blocate.has('data_checkin')) pastrate.push(`check-in ${existing[0].data_checkin} (în 5starDesk ${checkin})`); else updates.data_checkin = checkin }
+      if (checkout && existing[0].data_checkout !== checkout) { if (blocate.has('data_checkout')) pastrate.push(`check-out ${existing[0].data_checkout} (în 5starDesk ${checkout})`); else updates.data_checkout = checkout }
       // pretul pus de mana in alta moneda (EUR etc.) nu se suprascrie cu suma in lei din 5starDesk
-      if (totalPret > 0 && Number(existing[0].suma_incasata) !== totalPret && String(existing[0].moneda || 'RON').toUpperCase() === 'RON') {
-        updates.suma_incasata = totalPret
-        updates.valoare_bruta = totalPret
+      if (vreaSuma) {
+        if (blocate.has('suma_incasata')) pastrate.push(`suma ${existing[0].suma_incasata} RON (în 5starDesk ${totalPret} RON)`)
+        else { updates.suma_incasata = totalPret; updates.valoare_bruta = totalPret }
       }
+      if (pastrate.length) res.logs.push({ type: 'info', msg: `📌 ${numeClient} (${checkin}) — modificată de tine: ${pastrate.join(', ')} — rămâne cum ai pus-o` })
       if (Object.keys(updates).length > 0) {
         const { error: updErr } = await supabase.from('rezervari').update(updates).setHeader('x-sursa', 'sync5sd').eq('id', existing[0].id)
         if (updErr) {
