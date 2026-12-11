@@ -56,6 +56,11 @@ export function msgCheckoutGen(r:any, sabloane:Record<string,string>){
 }
 // Confirmare completa a rezervarii (apartament + perioada + pret) — distinct de msgCheckin,
 // care e un reminder de sosire ("aveti ASTAZI o rezervare"), nu o confirmare de rezervare in sine
+// Mesaj prestabilit „Problemă — propune altă locație” (cerut direct: „vreau ca acest mesaj să fie prestabilit, pus sus lângă celelalte mesaje șablon”).
+// Textul 1:1 cu cel scris de utilizator în „Mesajele mele”; rândul gol de după „următoarea locație” e locul unde se scrie locația propusă.
+export const MSG_ALTA_LOCATIE = "Bună ziua,\n\nNe pare sincer rău să vă informăm că, din cauza unei probleme neprevăzute la apartament, nu vă mai putem ajuta cu locația rezervată. Înțelegem că această situație vă poate afecta planurile și vă cerem scuze pentru inconvenientul creat. Imediat ce am aflat, v-am informat.\n\nPentru a vă oferi o soluție, vă propunem următoarea locație, disponibilă pentru perioada rezervării dumneavoastră:\n\n\nRelocarea se face fără niciun cost suplimentar pentru dumneavoastră. Orice diferență de tarif va fi suportată de noi.\n\nVă rugăm să ne spuneți dacă această alternativă este potrivită, pentru a putea confirma cazarea și a vă transmite toate detaliile necesare.\n\nDacă locația propusă nu corespunde nevoilor dumneavoastră, vă rugăm să ne comunicați acest lucru. Vom lua legătura cu echipa Booking.com/Airbnb pentru a găsi o soluție în cadrul rezervării existente.\n\nAșteptăm răspunsul dumneavoastră și vă mulțumim pentru înțelegere.\n\nCu considerație,\nEchipa AB Homes"
+export function msgAltaLocatie(){ return MSG_ALTA_LOCATIE }
+
 export function msgConfirmareRezervare(r:any){
   const apt = r.apartament?.nume || 'apartament'
   const ci  = r.data_checkin ? format(new Date(r.data_checkin),'dd MMMM yyyy',{locale:ro}) : ''

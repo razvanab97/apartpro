@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, normalizeWaPhone } from '@/lib/supabase'
 import FisaStare from '@/components/FisaStare'
 import { aptCuGhid, cuLinkGhid, cuLinkFisa, type InfoGhid } from '@/lib/ghidLink'
-import { waLink, msgCheckin, msgAcces, msgCheckoutGen, msgConfirmareRezervare, msgGataAcces, completeazaMesaj, citesteMesajeProprii,
+import { waLink, msgCheckin, msgAcces, msgCheckoutGen, msgConfirmareRezervare, msgGataAcces, msgAltaLocatie, completeazaMesaj, citesteMesajeProprii,
   CHEIE_MESAJE_PROPRII, VARIABILE_MESAJ, type MesajPropriu } from '@/lib/mesajeWhatsapp'
 import { MessageCircle, Copy, Plus, Pencil, Trash2, Send, Check } from 'lucide-react'
 
@@ -72,9 +72,11 @@ export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }
     { k: 'acces', titlu: '🔑 Date acces', grup: 'standard', text: cuLinkGhid(msgAcces(r, setari.checkin_acces), aptG, ghid, false, rezervare) },
     { k: 'gata', titlu: '🏠 Gata locația', grup: 'standard', text: cuLinkGhid(msgGataAcces(r, gata), aptG, ghid, true, rezervare) },
     { k: 'checkout', titlu: '🌅 Check-out', grup: 'standard', text: msgCheckoutGen(r, coApt) },
+    { k: 'alta_locatie', titlu: '🔁 Problemă — propune altă locație', grup: 'standard', text: msgAltaLocatie() },
     ...sabloane.map((s: any): Mesaj => ({ k: 's_' + s.id, grup: 'apartament', titlu: s.titlu || TIP_SABLON[s.tip] || s.tip,
       text: completeazaMesaj(s.text || '', r) + (Array.isArray(s.poze) && s.poze.length ? '\n\n' + s.poze.join('\n') : '') })),
-    ...proprii.map((m): Mesaj => ({ k: 'p_' + m.id, grup: 'propriu', titlu: m.titlu, text: completeazaMesaj(m.text, r), propriu: m })),
+    // mesajul propriu identic cu cel prestabilit de mai sus nu se mai arată de două ori (dacă e modificat, rămâne la „Mesajele mele”)
+    ...proprii.filter(m => m.text.trim() !== msgAltaLocatie().trim()).map((m): Mesaj => ({ k: 'p_' + m.id, grup: 'propriu', titlu: m.titlu, text: completeazaMesaj(m.text, r), propriu: m })),
   ]
   const curent = mesaje.find(m => m.k === ales) || mesaje[0]
   const textFinal = text ?? curent.text
