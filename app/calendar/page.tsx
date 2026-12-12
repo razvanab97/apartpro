@@ -701,6 +701,9 @@ export default function CalendarPage() {
     ultimaAtingere.current={id:r.id,t:acum}
     setTooltip(null); setPreviz({rez:r,x,y})
   }
+  // calculator: dublu-clic pe o rezervare -> direct fereastra rezervării (cerut direct: „când dau dublu click pe o rezervare,
+  // să se deschidă direct”). Cele două clicuri de dinainte au comutat de 2 ori selecția / fișa scurtă, deci rămân ca înainte.
+  const dubluClicRez=(e:React.MouseEvent,r:Rez)=>{ e.stopPropagation(); if(mobil) return; setTooltip(null); setHover(null); setEditId(r.id) }
 
   if(loadError) return <ConnectionError onRetry={()=>load()}/>
 
@@ -939,6 +942,7 @@ export default function CalendarPage() {
                           }
                           return(
                             <div data-rez="1" data-culoare={culoareAfisata(r as any,aziCal())?.cheie||undefined} title={culoareAfisata(r as any,aziCal())?.sens}
+                              onDoubleClick={e=>dubluClicRez(e,r)}
                               onClick={e=>{
                                 e.stopPropagation()
                                 if(mobil){ atingeRez(r,e.clientX,e.clientY); return }
@@ -973,7 +977,7 @@ export default function CalendarPage() {
                           return zi.slice(0,2).map((x,i)=>(
                             <div key={x.id} data-rez="1" data-rez-de-zi={x.id} title={`☀ Rezervare de zi · ${x.nume_client||''}${textOre(x)?' · '+textOre(x):''}`}
                               onMouseDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}
-                              onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(x,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===x.id?null:{rez:x,x:e.clientX,y:e.clientY}) }}
+                              onDoubleClick={e=>dubluClicRez(e,x)} onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(x,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===x.id?null:{rez:x,x:e.clientX,y:e.clientY}) }}
                               onMouseEnter={e=>{ if(!mobil&&!isDragging) setHover({rez:x,x:e.clientX,y:e.clientY}) }}
                               onMouseLeave={()=>setHover(h=>h?.rez.id===x.id?null:h)}
                               style={{ position:'absolute', left:3, right:3, bottom:3+i*19, height:17, borderRadius:6, background:'linear-gradient(135deg,rgba(251,191,36,0.9),rgba(245,158,11,0.8))', color:'#1F1400', fontSize:10, fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center', gap:2, overflow:'hidden', whiteSpace:'nowrap', cursor:'pointer', zIndex:6, outline:previz?.rez.id===x.id?'2px solid #fff':'none' }}>
@@ -1021,7 +1025,7 @@ export default function CalendarPage() {
                           const tailStyle = csR(tail)
                           return (
                             <div data-rez="1"
-                              onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(tail,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===tail.id?null:{rez:tail,x:e.clientX,y:e.clientY}) }}
+                              onDoubleClick={e=>dubluClicRez(e,tail)} onClick={e=>{ e.stopPropagation(); if(mobil){ atingeRez(tail,e.clientX,e.clientY); return } if(viewMode==='rez') setTooltip(t=>t?.rez.id===tail.id?null:{rez:tail,x:e.clientX,y:e.clientY}) }}
                               style={{ position:'absolute', top:viewMode==='sume'?4:8, bottom:viewMode==='sume'?4:8, left:0, width:COL_W/2-2, background:tailStyle.fill, borderRadius:'0 6px 6px 0', display:'flex', alignItems:'center', justifyContent:'flex-end', paddingRight:4, overflow:'hidden', cursor:'pointer', zIndex:4, opacity:0.7 }}
                               onMouseEnter={e=>{ if(mobil) return; e.currentTarget.style.filter='brightness(1.2)'; setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
                               onMouseMove={e=>{ if(!mobil) setHover({rez:tail,x:e.clientX,y:e.clientY}) }}
