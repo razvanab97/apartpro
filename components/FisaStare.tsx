@@ -1,13 +1,12 @@
 'use client'
 import { Fragment, useEffect, useState } from 'react'
 import { linkFisa } from '@/lib/fisaCazare'
-import { stadiu, ETAPA_TEXT, TIP_TEXT, type Vizite } from '@/lib/fisaVizite'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): completată / necompletată, linkul personal și butonul de
 // urgență „acces fără fișă” - discret, cu confirmare (cerut direct: „buton de urgență, dar nu foarte evident, astfel
 // încât să nu profite oaspeții”). Oaspetele nu are niciun buton de ocolire: pe pagina lui e doar WhatsApp-ul nostru.
 
-type Stare = { oprit?: boolean; valabil?: boolean; dateAct?: boolean; precompletata?: boolean; completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null; vizite?: Vizite | null; vizite_lipsa?: boolean; checkin?: string | null }
+type Stare = { oprit?: boolean; valabil?: boolean; dateAct?: boolean; precompletata?: boolean; completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null }
 const ora = (s?: string | null) => s ? new Date(s).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }) : ''
 const SCOP: Record<string, string> = { turism: 'Turism', afaceri: 'Afaceri', altul: 'Altul' }
 
@@ -17,7 +16,6 @@ export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boo
   const [confirm, setConfirm] = useState(false)
   const [copiat, setCopiat] = useState(false)
   const [err, setErr] = useState('')
-  const [istoric, setIstoric] = useState(false)
 
   const incarca = () => { if (rezId) fetch(`/api/fisa-admin/${rezId}`, { cache: 'no-store' }).then(r => r.json()).then(d => d?.ok && setS(d)).catch(() => {}) }
   useEffect(() => { if (activ && rezId) incarca() }, [activ, rezId])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,38 +53,7 @@ export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boo
             .map(([k, v]) => <Fragment key={k}><span style={{ color: 'rgba(234,244,255,.55)' }}>{k}</span><span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{v || '—'}</span></Fragment>)}
         </div>
       )}
-      {/* Update 376: istoricul linkului - prima / ultima deschidere, datele de acces văzute, stadiul estimat */}
-      {(() => {
-        const v = s.vizite || null, azi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
-        const st = stadiu(v, { completata: !!s.completata_la, faraFisa: !!s.fara_fisa || (!!s.dateAct && !s.precompletata), checkin: s.checkin, azi })
-        const cul = { rau: '#FCA5A5', atentie: '#FCD34D', bun: '#4ADE80', neutru: 'rgba(234,244,255,.6)' }[st.ton]
-        return (
-          <div data-fisa-link data-stadiu={st.cod} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.08)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span aria-hidden>🔗</span>
-              <b data-fisa-link-stadiu style={{ color: cul }}>{st.text}</b>
-              {v && v.evenimente.length > 0 && <button type="button" data-fisa-link-istoric onClick={() => setIstoric(x => !x)} style={{ marginLeft: 'auto', background: 'none', border: 0, padding: 0, color: '#7BC8FF', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>{istoric ? 'Ascunde istoricul' : `Istoric (${v.nr})`}</button>}
-            </div>
-            {v && v.nr > 0 && (
-              <div data-fisa-link-ore style={{ color: 'rgba(234,244,255,.7)', lineHeight: 1.5 }}>
-                Prima deschidere: <b>{ora(v.prima_la)}</b> · ultima: <b>{ora(v.ultima_la)}</b> · {v.nr} {v.nr === 1 ? 'deschidere' : 'deschideri'}
-                {v.acces_prima_la && <><br />Datele de acces văzute: <b>{ora(v.acces_prima_la)}</b>{v.acces_ultima_la && v.acces_ultima_la !== v.acces_prima_la ? <> · ultima dată <b>{ora(v.acces_ultima_la)}</b></> : null}</>}
-              </div>
-            )}
-            {istoric && v && (
-              <div data-fisa-link-lista style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 220, overflowY: 'auto', padding: '4px 0 0', fontSize: 12, color: 'rgba(234,244,255,.75)' }}>
-                {v.evenimente.map((e, i) => <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ color: 'rgba(234,244,255,.5)', fontVariantNumeric: 'tabular-nums', minWidth: 96 }}>{ora(e.la)}</span>
-                  <span>{TIP_TEXT[e.tip] || e.tip} → {ETAPA_TEXT[e.etapa] || e.etapa}</span>
-                  <span style={{ color: 'rgba(234,244,255,.45)' }}>{e.disp}</span>
-                </div>)}
-                {v.nr > v.evenimente.length && <div style={{ color: 'rgba(234,244,255,.4)' }}>… și încă {v.nr - v.evenimente.length} mai vechi</div>}
-              </div>
-            )}
-            {s.vizite_lipsa && <div style={{ fontSize: 11, color: 'rgba(234,244,255,.4)' }}>Istoricul linkului pornește după ce rulezi migrarea SQL (tabelul fisa_link_vizite).</div>}
-          </div>
-        )
-      })()}
+      {/* istoricul linkului de check-in: în fila Istoric a rezervării (Update 377) */}
       {/* urgența: un link mic, gri, cu confirmare - nu un buton la vedere */}
       {!s.completata_la && (!s.dateAct || s.precompletata) && (
         <div style={{ fontSize: 11.5, color: 'rgba(234,244,255,.4)' }}>

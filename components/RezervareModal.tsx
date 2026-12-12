@@ -13,6 +13,7 @@ import ProformaOblio from '@/components/ProformaOblio'
 import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
 import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
 import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
+import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, type Vizite } from '@/lib/fisaVizite'
 import { clientDinFisa } from '@/lib/fisaFactura'
 import WhatsappRezervare from '@/components/WhatsappRezervare'
 import { CULOARE_OPTIUNI, CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
@@ -259,7 +260,7 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   const [firmaStare, setFirmaStare] = useState<{ incarc?: boolean; eroare?: string; avert?: string }>({})
   const [altaTara, setAltaTara] = useState(false)   // tara scrisa de mana (nu e in lista)
   // fișa de cazare a rezervării (/api/fisa-admin, doar citire): domiciliul trece în Factură, completarea apare în Istoric
-  const [fisaRez, setFisaRez] = useState<{ completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null } | null>(null)
+  const [fisaRez, setFisaRez] = useState<{ completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null; dateAct?: boolean; precompletata?: boolean; vizite?: Vizite | null; vizite_lipsa?: boolean; checkin?: string | null } | null>(null)
   const [clientIncarcat, setClientIncarcat] = useState(false)
   const [dinFisa, setDinFisa] = useState(false)   // domiciliul tocmai a fost preluat din fișă (de verificat înainte de emitere)
   // datele de facturare ale clientului se salveaza la rezervare odata cu restul (cerut direct: „dacă am setat deja
@@ -631,8 +632,15 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
     randuri: [{ icon: '🪪', text: `Datele din buletin salvate în fișa de cazare (${fisaRez.date.precompletata.sursa === 'calendar' ? 'din Calendar' : 'de Asistent'}) — oaspetele confirmă doar scopul`, ton: 'neutru' }] })
   if (fisaRez?.fara_fisa && fisaRez.fara_fisa_la) evFisa.push({ la: fisaRez.fara_fisa_la, pana_la: fisaRez.fara_fisa_la, tip: 'fisa_urgenta', sursa: 'aplicatie',
     randuri: [{ icon: '🔓', text: 'Acces fără fișă deblocat (urgență)', ton: 'neutru' }] })
+  // Update 377 (cerut direct: „du informația [despre linkul de check-in] în zona de istoric, să fie toate acolo”): fiecare
+  // deschidere a linkului de check-in e un rând în istoric (oră, ce a făcut, ce a văzut, aparatul); rezumatul e deasupra
+  const vizLink = fisaRez?.vizite || null
+  for (const e of vizLink?.evenimente || []) evFisa.push({ la: e.la, pana_la: e.la, tip: 'link', sursa: 'fisa',
+    randuri: [{ icon: e.etapa === 'acces' ? '🔑' : '🔗', text: `${e.tip === 'dupa_fisa' ? 'A trimis fișa și vede' : `${(TIP_TEXT[e.tip] || e.tip).replace(/^a /, 'A ')} de check-in → vede`} ${ETAPA_TEXT[e.etapa] || e.etapa}${e.disp ? ` · ${e.disp}` : ''}`, ton: e.etapa === 'acces' ? 'bun' : 'neutru' }] })
   const evIst = ist.stare === 'ok' ? [...evenimente(ist.intrari, numeApt, moneda), ...evFisa].sort((a, b) => Date.parse(b.la) - Date.parse(a.la)) : []
-  const nrIst = evIst.filter(e => e.tip !== 'creata').length
+  // cifra de pe filă numără modificările, nu și fiecare deschidere a linkului
+  const nrIst = evIst.filter(e => e.tip !== 'creata' && e.tip !== 'link').length
+  const stLink = stadiuLink(vizLink, { completata: !!fisaRez?.completata_la, faraFisa: !!fisaRez?.fara_fisa || (!!fisaRez?.dateAct && !fisaRez?.precompletata), checkin: fisaRez?.checkin || editing.data_checkin, azi: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' }) })
 
   // ce fac Enter / Enter dublu cu starea de acum (efectul de taste citeste mereu valorile curente de aici)
   tasta.current = {
@@ -1211,7 +1219,19 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
             </section>
 
             <section data-tab="istoric" hidden={tab !== 'istoric'} data-istoric>
-              <Group title="Istoric modificări" first>
+              {/* Update 377: linkul de check-in (fișa de cazare + datele de acces) - stadiul, prima / ultima deschidere */}
+              {editing.id && fisaRez && <Group title="Linkul de check-in" first>
+                <div data-fisa-link data-stadiu={stLink.cod} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                  <b data-fisa-link-stadiu style={{ color: { rau: '#FCA5A5', atentie: '#FCD34D', bun: '#4ADE80', neutru: C.muted }[stLink.ton] }}>🔗 {stLink.text}</b>
+                  {vizLink && vizLink.nr > 0 && <div data-fisa-link-ore style={{ color: C.muted, lineHeight: 1.6 }}>
+                    Prima deschidere: <b style={{ color: C.text }}>{candIst(vizLink.prima_la)}</b> · ultima: <b style={{ color: C.text }}>{candIst(vizLink.ultima_la)}</b> · {vizLink.nr} {vizLink.nr === 1 ? 'deschidere' : 'deschideri'}
+                    {vizLink.acces_prima_la && <><br />Datele de acces văzute: <b style={{ color: C.text }}>{candIst(vizLink.acces_prima_la)}</b>{vizLink.acces_ultima_la && vizLink.acces_ultima_la !== vizLink.acces_prima_la ? <> · ultima dată <b style={{ color: C.text }}>{candIst(vizLink.acces_ultima_la)}</b></> : null}</>}
+                    {vizLink.nr > vizLink.evenimente.length && <><br />În istoric: ultimele {vizLink.evenimente.length} deschideri.</>}
+                  </div>}
+                  {fisaRez.vizite_lipsa && <div className="rz-note">Istoricul linkului pornește după migrarea SQL (tabelul fisa_link_vizite).</div>}
+                </div>
+              </Group>}
+              <Group title="Istoric modificări" first={!(editing.id && fisaRez)}>
                 {!editing.id ? <div className="rz-note">Istoricul începe după ce salvezi rezervarea.</div>
                   : ist.stare === 'lipsa' ? <div className="rz-note" data-istoric-inactiv>Istoricul nu e pornit încă. Trebuie rulat o singură dată SQL-ul „rezervari_istoric” în Supabase. De atunci încolo apare aici orice modificare: din fereastra rezervării, din calendar, de la Asistent sau din sincronizarea 5starDesk.</div>
                   : ist.stare === 'eroare' ? <div className="rz-msg rz-msg-err"><AlertTriangle size={13} /> Istoricul nu s-a putut citi: {ist.mesaj}</div>
