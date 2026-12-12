@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { eGazdaGhid } from '@/lib/gazdeGhid'
-import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA } from '@/lib/fisaCazareServer'
+import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA, citesteVizite, VIZITE_LIPSA } from '@/lib/fisaCazareServer'
 import { fisaDinAct, precompletareCompleta } from '@/lib/fisaCazare'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): starea fișei și butonul de urgență „acces fără fișă”.
@@ -17,11 +17,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   if (!permis(req)) return NextResponse.json({ ok: false }, { status: 403, headers: fara })
   const { token } = await params
   const rez = await rezervareDinToken(token)
-  const st = await citesteFisa(token)
+  const [st, viz] = await Promise.all([citesteFisa(token), citesteVizite(token)])
   if (st === TABEL_LIPSA) return NextResponse.json({ ok: true, oprit: true }, { headers: fara })
   const pre = !st?.completata_la && precompletareCompleta(st?.date)
   return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, date: st?.completata_la || pre ? st!.date : null, precompletata: pre,
-    fara_fisa: !!st?.fara_fisa, fara_fisa_la: st?.fara_fisa_la || null }, { headers: fara })
+    fara_fisa: !!st?.fara_fisa, fara_fisa_la: st?.fara_fisa_la || null,
+    // Update 376: istoricul linkului (prima / ultima deschidere, datele de acces văzute)
+    vizite: viz === VIZITE_LIPSA ? null : viz, vizite_lipsa: viz === VIZITE_LIPSA, checkin: rez?.data_checkin || null }, { headers: fara })
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {

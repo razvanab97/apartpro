@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
-import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF, completeazaScurt } from '@/lib/fisaCazareServer'
+import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF, completeazaScurt, noteazaVizita } from '@/lib/fisaCazareServer'
+import { ETAPE, TIPURI, eRobot, dispozitivDinUA } from '@/lib/fisaVizite'
 import { GET as firmaAnaf } from '@/app/api/firma/route'
 import { POST as scanCi } from '@/app/api/scan-ci/route'
 
@@ -15,13 +16,26 @@ function prea(token: string) {   // anti-abuz: 12 cereri / 10 min pe link
   const t = Date.now(), l = (incercari.get(token) || []).filter(x => t - x < 600_000)
   l.push(t); incercari.set(token, l); return l.length > 12
 }
+const vizite = new Map<string, number[]>()
+function preaVizite(token: string) {   // deschiderile: max. 30 / 10 min pe link (reîncărcări în buclă nu umplu istoricul)
+  const t = Date.now(), l = (vizite.get(token) || []).filter(x => t - x < 600_000)
+  l.push(t); vizite.set(token, l); return l.length > 30
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
   const rez = await rezervareDinToken(token)
   if (!rez) return NextResponse.json({ ok: false, eroare: 'Link invalid sau expirat' }, { status: 404, headers: fara })
-  if (prea(token)) return NextResponse.json({ ok: false, eroare: 'Prea multe încercări — reîncercați în câteva minute' }, { status: 429, headers: fara })
   const corp = await req.json().catch(() => ({}))
+  // Update 376: o deschidere a linkului (din pagină, cu JavaScript) - limita ei separată, ca să nu consume încercările fișei
+  if (corp?.vizita && typeof corp.vizita === 'object') {
+    const ua = req.headers.get('user-agent') || ''
+    const etapa = ETAPE.includes(corp.vizita.etapa) ? corp.vizita.etapa : null, tip = TIPURI.includes(corp.vizita.tip) ? corp.vizita.tip : 'deschidere'
+    if (!etapa || eRobot(ua) || preaVizite(token)) return NextResponse.json({ ok: true, notat: false }, { headers: fara })
+    const e = await noteazaVizita(rez.id, etapa, tip, dispozitivDinUA(ua))
+    return NextResponse.json({ ok: true, notat: !e }, { headers: fara })
+  }
+  if (prea(token)) return NextResponse.json({ ok: false, eroare: 'Prea multe încercări — reîncercați în câteva minute' }, { status: 429, headers: fara })
 
   if (corp?.scan?.base64Data) {
     if (String(corp.scan.base64Data).length > 9_000_000) return NextResponse.json({ ok: false, eroare: 'Poza e prea mare' }, { headers: fara })

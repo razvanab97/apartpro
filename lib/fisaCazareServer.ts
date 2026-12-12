@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta, type Fisa } from '@/lib/fisaCazare'
 import { clientDinFisa } from '@/lib/fisaFactura'
+import type { Vizite, EtapaVizita, TipVizita } from '@/lib/fisaVizite'
 
 // Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
 // Tabelul fise_cazare (o fișă pe rezervare). Cu FISA_DEMO=1 (doar local, pentru probă) fișele stau în memoria
@@ -116,5 +117,27 @@ export async function completeazaScurt(rezId: string, x: { scop?: any; nevoi?: a
 }
 
 export function stergeFisaDemo(rezId: string) { if (DEMO) mem.delete(rezId) }
+
+// ── Istoricul linkului de check-in (Update 376, lib/fisaVizite): o deschidere = un apel atomic al funcției SQL
+// fisa_link_vizita (migrarea dată în chat). Fără migrare: nu se notează nimic și panoul spune că lipsește tabelul.
+const memVizite: Map<string, Vizite> = ((globalThis as { __viziteDemo?: Map<string, Vizite> }).__viziteDemo ||= new Map())
+export const VIZITE_LIPSA = 'vizite_lipsa'
+export async function noteazaVizita(rezId: string, etapa: EtapaVizita, tip: TipVizita, disp: string): Promise<string | null> {
+  if (DEMO) {
+    const la = new Date().toISOString(), v = memVizite.get(rezId), e = { la, etapa, disp: disp.slice(0, 30), tip }
+    memVizite.set(rezId, v ? { ...v, ultima_la: la, nr: v.nr + 1, acces_prima_la: v.acces_prima_la || (etapa === 'acces' ? la : null), acces_ultima_la: etapa === 'acces' ? la : v.acces_ultima_la, evenimente: [e, ...v.evenimente].slice(0, 40) }
+      : { prima_la: la, ultima_la: la, nr: 1, acces_prima_la: etapa === 'acces' ? la : null, acces_ultima_la: etapa === 'acces' ? la : null, evenimente: [e] })
+    return null
+  }
+  const { error } = await supabase.rpc('fisa_link_vizita', { p_rez: rezId, p_etapa: etapa, p_disp: disp.slice(0, 30), p_tip: tip })
+  return error ? error.message : null
+}
+export async function citesteVizite(rezId: string): Promise<Vizite | null | typeof VIZITE_LIPSA> {
+  if (DEMO) return memVizite.get(rezId) || null
+  const { data, error } = await supabase.from('fisa_link_vizite').select('prima_la,ultima_la,nr,acces_prima_la,acces_ultima_la,evenimente').eq('rezervare_id', rezId).maybeSingle()
+  if (error) return /fisa_link_vizite|42P01|PGRST205|schema cache/i.test(`${error.code} ${error.message}`) ? VIZITE_LIPSA : null
+  return data ? { ...data, evenimente: Array.isArray(data.evenimente) ? data.evenimente : [] } as Vizite : null
+}
+export function stergeViziteDemo(rezId: string) { if (DEMO) memVizite.delete(rezId) }
 
 export { areDateAct } from '@/lib/fisaCazare'

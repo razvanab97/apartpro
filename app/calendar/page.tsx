@@ -135,7 +135,8 @@ export default function CalendarPage() {
   const [panouPret, setPanouPret] = useState<{aptIds:string[];de:string;pana:string;multi?:boolean}|null>(null)
   const [versPret, setVersPret] = useState(0)
   const tragPret = useRef<{aptId:string;de:string;ai:number}|null>(null)
-  useEffect(()=>{ const f=()=>{ tragPret.current=null }; window.addEventListener('mouseup',f); return ()=>window.removeEventListener('mouseup',f) },[])
+  // la ridicarea mouse-ului: gata tragerea, panoul de preț (ascuns cât tragi, ca să nu acopere rândurile de jos) reapare
+  useEffect(()=>{ const f=()=>{ if(tragPret.current){ tragPret.current=null; setTragAtingere(false) } }; window.addEventListener('mouseup',f); return ()=>window.removeEventListener('mouseup',f) },[])
   const [tooltip, setTooltip]   = useState<{rez:Rez;x:number;y:number}|null>(null)
   const [culoareSalvez, setCuloareSalvez] = useState(false)
   const [latEcran, setLatEcran] = useState(0)
@@ -275,6 +276,80 @@ export default function CalendarPage() {
   const zileVizibile = days + ZILE_EXTRA   // luna curenta + primele zile din luna urmatoare
   const { pret: preturi, mod: modPms } = usePreturiCalendar(viewMode==='pret', apts.map(a=>a.id), isoDate(year,month,1), zileVizibile, rezAll as any[], versPret)
   const displayApts = selApt ? apts.filter(a => a.id === selApt) : apts
+  // Update 376 (cerut direct: „la setarea prețurilor în calendar, să putem și pe telefon să selectăm mai multe locații, prin
+  // apăsarea concomitentă, dar și prin tras de sus în jos, și pe telefon și pe calculator”). Pe ecran tactil, în modul Prețuri:
+  //  - apăsare lungă (~0,35 s) pe o zi liberă, apoi tras: în dreapta / stânga = zilele, în sus / în jos = apartamentele dintre
+  //    rânduri (calendarul nu se mai derulează cât tragi); o atingere scurtă rămâne ca înainte (deschide panoul pe ziua aceea);
+  //  - al doilea deget pe altă celulă, cât primul ține apăsat (sau cât panoul e deschis și ții un deget pe calendar): adaugă /
+  //    scoate apartamentul acela, zilele rămân.
+  // Pe calculator: tras cu mouse-ul în orice direcție (zile + apartamente), Shift / ⌘ / Ctrl + clic = adaugă / scoate.
+  const atingePret = useRef({ viewMode, panouPret, displayApts })
+  atingePret.current = { viewMode, panouPret, displayApts }
+  const faraMouseLaPret = useRef(0)
+  // cât tragi cu degetul, panoul de preț (jos, peste calendar pe telefon) se ascunde și reapare la ridicarea degetului
+  const [tragAtingere, setTragAtingere] = useState(false)
+  useEffect(()=>{
+    // pe document (grila se poate reconstrui), doar pentru atingerile din grila calendarului
+    const inGrila = (e: TouchEvent) => !!(e.target as HTMLElement | null)?.closest?.('[data-grila-calendar]')
+    let start: { aptId:string; ds:string; ai:number; x:number; y:number; id:number } | null = null, activ = false, timer: ReturnType<typeof setTimeout> | null = null, multiAtins = false, ascunde: ReturnType<typeof setTimeout> | null = null
+    // și sub panoul de preț / alte straturi (elementsFromPoint = toate elementele din punctul acela)
+    const celula = (x:number, y:number) => { const el = (document.elementsFromPoint(x, y) as HTMLElement[]).map(e=>e.closest('[data-celula]') as HTMLElement | null).find(Boolean) || null
+      if(!el) return null; const [aptId, ds] = String(el.dataset.celula).split('|'); const ai = atingePret.current.displayApts.findIndex(a=>a.id===aptId)
+      return ai < 0 ? null : { aptId, ds, ai, ocupat: el.dataset.ocupat === '1' } }
+    const opreste = () => { if(timer) clearTimeout(timer); timer = null }
+    // un deget ținut pe calendar (nu derulare, nu atingere scurtă): panoul de jos se ascunde, ca al doilea deget să ajungă la celule
+    const gataAscuns = () => { if(ascunde) clearTimeout(ascunde); ascunde = null }
+    const selecteaza = (c:{ds:string;ai:number}) => { if(!start) return; const st = start
+      const ids = atingePret.current.displayApts.slice(Math.min(st.ai, c.ai), Math.max(st.ai, c.ai) + 1).map(a=>a.id)
+      const de = c.ds < st.ds ? c.ds : st.ds, pana = c.ds < st.ds ? st.ds : c.ds
+      setPanouPret(p=>({ aptIds: ids, de, pana, multi: p?.multi })) }
+    const onStart = (e: TouchEvent) => {
+      const { viewMode: vm, panouPret: pp } = atingePret.current
+      if(vm !== 'pret' || !inGrila(e)) return
+      const t = e.changedTouches[0], c = celula(t.clientX, t.clientY)
+      // al doilea deget: adaugă / scoate apartamentul celulei, cu aceleași zile
+      if(e.touches.length >= 2) {
+        if(!c) return
+        e.preventDefault(); opreste(); gataAscuns(); multiAtins = true; setTragAtingere(true)
+        // degetul care ține: apartamentul lui intră în selecție (panoul deschis își păstrează zilele; altfel ziua lui)
+        const tine = start && !activ ? start : null
+        setPanouPret(p=>{ let b = p || (tine ? { aptIds: [tine.aptId], de: tine.ds, pana: tine.ds } : null); if(!b) return p
+          if(tine && !b.aptIds.includes(tine.aptId)) b = { ...b, aptIds: [...b.aptIds, tine.aptId] }
+          const are = b.aptIds.includes(c.aptId); const ids = are ? b.aptIds.filter(x=>x!==c.aptId) : [...b.aptIds, c.aptId]
+          return ids.length ? { ...b, aptIds: ids } : b })
+        start = null; activ = false
+        faraMouseLaPret.current = Date.now() + 800; try { navigator.vibrate?.(8) } catch {}
+        return
+      }
+      if(!c || c.ocupat) return
+      start = { aptId: c.aptId, ds: c.ds, ai: c.ai, x: t.clientX, y: t.clientY, id: t.identifier }; activ = false
+      gataAscuns(); ascunde = setTimeout(()=>{ ascunde = null; if(start) setTragAtingere(true) }, 150)
+      opreste(); timer = setTimeout(()=>{ timer = null; if(!start) return; activ = true; setTragAtingere(true); faraMouseLaPret.current = Date.now() + 800
+        setPanouPret(p=>({ aptIds: [start!.aptId], de: start!.ds, pana: start!.ds, multi: p?.multi && pp ? p.multi : undefined })); try { navigator.vibrate?.(12) } catch {} }, 350)
+    }
+    const onMove = (e: TouchEvent) => {
+      if(!start) return
+      const t = Array.from(e.touches).find(x=>x.identifier === start!.id); if(!t) return
+      if(!activ) { if(Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) { opreste(); gataAscuns(); start = null; setTragAtingere(false) } return }  // derulare normală
+      e.preventDefault()   // cât selectezi, calendarul nu se derulează
+      const c = celula(t.clientX, t.clientY); if(c) selecteaza(c)
+    }
+    const onEnd = (e: TouchEvent) => {
+      // după un gest cu două degete, clicul emulat al ultimului deget ridicat nu mai deschide altă selecție
+      if(multiAtins && e.touches.length === 0) { multiAtins = false; faraMouseLaPret.current = Date.now() + 800 }
+      if(start && Array.from(e.changedTouches).some(x=>x.identifier === start!.id)) {
+        if(activ) { faraMouseLaPret.current = Date.now() + 800; if(e.cancelable) e.preventDefault() }
+        opreste(); start = null; activ = false
+      }
+      // toate degetele ridicate: panoul reapare
+      if(e.touches.length === 0) { gataAscuns(); setTragAtingere(false) }
+    }
+    document.addEventListener('touchstart', onStart, { passive: false })
+    document.addEventListener('touchmove', onMove, { passive: false })
+    document.addEventListener('touchend', onEnd, { passive: false })
+    document.addEventListener('touchcancel', onEnd, { passive: false })
+    return ()=>{ opreste(); gataAscuns(); setTragAtingere(false); document.removeEventListener('touchstart', onStart); document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd); document.removeEventListener('touchcancel', onEnd) }
+  },[])
   const rez         = selApt ? rezAll.filter(r => r.apartament?.id === selApt) : rezAll
 
   function getRez(aptId:string, day:number): Rez|null {
@@ -730,7 +805,7 @@ export default function CalendarPage() {
       <div style={{ display:'flex', flex:1, overflow:'hidden', minHeight:0 }}>
 
         {/* ── Grid ── */}
-        <div ref={gridRef} data-grila-calendar style={{ flex:1, overflowX:'auto', overflowY:'auto', userSelect:'none' }}
+        <div ref={gridRef} data-grila-calendar style={{ flex:1, overflowX:'auto', overflowY:'auto', userSelect:'none', WebkitUserSelect:'none', WebkitTouchCallout:'none' }}
           onClick={e=>{ if(!(e.target as HTMLElement).closest('[data-rez]')){ setTooltip(null); setPreviz(null) } if(!(e.target as HTMLElement).closest('[data-mentenanta]')) setMentSel(null) }}>
           <div style={{ minWidth: LABEL_W + zileVizibile*COL_W + (viewMode==='sume'?90:0) }}>
 
@@ -820,9 +895,11 @@ export default function CalendarPage() {
                           // modul Prețuri: apăsarea deschide direct panoul de preț pe ziua aceea; pe calculator, trăgând peste
                           // zilele următoare se extinde perioada (pe telefon - din panou). Fără selecția de rezervare nouă (Update 334)
                           if(viewMode==='pret'){ e.preventDefault()
+                            // clicul emulat de browser după o selecție cu degetul (apăsare lungă / două degete) nu o mai strică
+                            if(Date.now() < faraMouseLaPret.current) return
                             // mod „mai multe apartamente” (sau Shift / ⌘ / Ctrl + clic): apartamentul se adaugă / se scoate, zilele rămân
                             if(panouPret && (panouPret.multi || e.shiftKey || e.metaKey || e.ctrlKey)){ const pp=panouPret; const are=pp.aptIds.includes(apt.id); const ids=are?pp.aptIds.filter(x=>x!==apt.id):[...pp.aptIds,apt.id]; if(ids.length) setPanouPret({...pp,aptIds:ids}); return }
-                            setPanouPret({aptIds:[apt.id],de:ds,pana:ds}); tragPret.current=mobil?null:{aptId:apt.id,de:ds,ai}; return }
+                            setPanouPret({aptIds:[apt.id],de:ds,pana:ds}); tragPret.current={aptId:apt.id,de:ds,ai}; setTragAtingere(true); return }
                           e.preventDefault()
                           setDragStart({aptId:apt.id,day:d})
                           setDragEnd(d)
@@ -830,10 +907,10 @@ export default function CalendarPage() {
                           setPanel(null)
                         }}
                         onMouseEnter={()=>{
-                          const tp=tragPret.current; if(viewMode==='pret' && tp && ds>=tp.de){
-                            // trăgând și în jos / în sus se adaugă apartamentele dintre rânduri
+                          const tp=tragPret.current; if(viewMode==='pret' && tp){
+                            // trăgând în jos / în sus se adaugă apartamentele dintre rânduri; în stânga / dreapta - zilele (Update 376: în orice direcție)
                             const ids=displayApts.slice(Math.min(tp.ai,ai),Math.max(tp.ai,ai)+1).map(a=>a.id)
-                            setPanouPret(p=>p&&{...p,pana:ds,aptIds:ids}); return }
+                            setPanouPret(p=>p&&{...p,de:ds<tp.de?ds:tp.de,pana:ds<tp.de?tp.de:ds,aptIds:ids}); return }
                           if(isDragging && dragStart?.aptId===apt.id) setDragEnd(d)
                         }}
                         onMouseUp={()=>{
@@ -846,12 +923,12 @@ export default function CalendarPage() {
                           }
                           setIsDragging(false)
                         }}
-                        data-celula={`${apt.id}|${ds}`}
+                        data-celula={`${apt.id}|${ds}`} data-ocupat={r ? '1' : undefined}
                         style={{ width:COL_W, flexShrink:0, height:ROW_H, position:'relative', background:cellBg, borderRight:`1px solid rgba(159,215,255,${isWk?'0.08':'0.04'})`, borderLeft: d===days+1 ? '2px solid rgba(167,139,250,0.45)' : isT ? '2px solid rgba(74,222,128,0.55)' : undefined, cursor:r?'default':'crosshair', transition:'background .05s' }}>
 
                         {/* modul Prețuri: prețul de pe Booking pe zilele libere, de azi încolo */}
                         {viewMode==='pret' && !r && ds>=today && preturi[apt.id]?.[ds]?.stare==='liber' && <CelulaPret p={preturi[apt.id][ds]} mobil={mobil} stanga={tail ? COL_W/2 : 0}/>}
-                        {viewMode==='pret' && panouPret?.aptIds.includes(apt.id) && ds>=panouPret.de && ds<=panouPret.pana && <div style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
+                        {viewMode==='pret' && panouPret?.aptIds.includes(apt.id) && ds>=panouPret.de && ds<=panouPret.pana && <div data-pret-sel style={{ position:'absolute', inset:2, border:'2px solid #FCD34D', borderRadius:8, pointerEvents:'none', zIndex:6 }}/>}
 
                         {/* Reservation bar */}
                         {r && isStart && (()=>{
@@ -1575,7 +1652,7 @@ Echipa AB Homes Iași`)}
       )}
 
       {confirmareId&&<ConfirmareClient rezervareId={confirmareId} onClose={()=>setConfirmareId(null)}/>}
-      {viewMode==='pret' && panouPret && (()=>{ const sel=displayApts.filter(x=>panouPret.aptIds.includes(x.id)); return sel.length ? <PanouPret apts={sel} toate={displayApts.filter(x=>preturi[x.id])} setAptIds={ids=>setPanouPret(p=>p&&(ids.length?{...p,aptIds:ids}:p))} multi={!!panouPret.multi} setMulti={m=>setPanouPret(p=>p&&{...p,multi:m})} de={panouPret.de} pana={panouPret.pana} setPana={z=>setPanouPret(p=>p&&{...p,pana:z<p.de?p.de:z})} preturi={preturi} mod={modPms} onInchide={()=>setPanouPret(null)} onSalvat={()=>setVersPret(v=>v+1)}/> : null })()}
+      {viewMode==='pret' && panouPret && !tragAtingere && (()=>{ const sel=displayApts.filter(x=>panouPret.aptIds.includes(x.id)); return sel.length ? <PanouPret apts={sel} toate={displayApts.filter(x=>preturi[x.id])} setAptIds={ids=>setPanouPret(p=>p&&(ids.length?{...p,aptIds:ids}:p))} multi={!!panouPret.multi} setMulti={m=>setPanouPret(p=>p&&{...p,multi:m})} de={panouPret.de} pana={panouPret.pana} setPana={z=>setPanouPret(p=>p&&{...p,pana:z<p.de?p.de:z})} preturi={preturi} mod={modPms} onInchide={()=>setPanouPret(null)} onSalvat={()=>setVersPret(v=>v+1)}/> : null })()}
       {oferta&&<OfertaLink apts={apts} initial={oferta==='lista'?undefined:oferta} onClose={()=>{ setOferta(null); load() }}/>}
       {/* Editare - formularul complet de rezervare (comun cu pagina Rezervari) */}
       {editId&&(

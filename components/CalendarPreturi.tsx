@@ -145,7 +145,7 @@ export function PanouPret({ apts, toate, setAptIds, multi, setMulti, de, pana, s
               🏢 {multi ? 'Gata cu alegerea' : 'Mai multe apartamente'}</button>
             {multi && <>
               <button data-pret-toate onClick={() => setAptIds(toate.map(a => a.id))} style={{ ...btnMic, width: 'auto', padding: '0 9px', fontSize: 12 }}>Toate</button>
-              <span style={{ fontSize: 11, color: 'rgba(159,215,255,0.55)' }}>sau apasă pe celulele lor din calendar</span>
+              <span style={{ fontSize: 11, color: 'rgba(159,215,255,0.55)' }}>sau apasă pe celulele lor din calendar · ține apăsat și trage în jos</span>
             </>}
           </div>
           {multi && <div data-pret-apts style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
@@ -176,7 +176,7 @@ export function PanouPret({ apts, toate, setAptIds, multi, setMulti, de, pana, s
         {manuale > 0 && <button data-pret-automat disabled={salvez} onClick={() => salveaza(() => null, 'Revenit la prețul automat')} style={{ alignSelf: 'flex-start', fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(159,215,255,0.25)', background: 'transparent', color: '#9FD7FF', cursor: 'pointer' }}>↺ Revino la prețul automat ({manuale} {manuale === 1 ? 'zi' : 'zile'})</button>}
         {!libere.length && <div style={{ fontSize: 12, color: '#FCD34D' }}>Zilele alese sunt ocupate sau fără preț — alege nopți libere.</div>}
         {msg && <div data-pret-mesaj style={{ fontSize: 12, color: msg.c }}>{msg.t}</div>}
-        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Scrii prețul de pe Booking; Airbnb primește automat prețul echivalent (fără reducerea Booking), ca oaspetele să vadă același preț pe ambele. Procentele se aplică pe prețul fiecărei zile (la fiecare apartament ales). Mai multe apartamente: „🏢 Mai multe apartamente”, sau pe calculator trage și în jos peste rânduri / Shift + clic. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
+        <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.4)' }}>Scrii prețul de pe Booking; Airbnb primește automat prețul echivalent (fără reducerea Booking), ca oaspetele să vadă același preț pe ambele. Procentele se aplică pe prețul fiecărei zile (la fiecare apartament ales). Mai multe apartamente: „🏢 Mai multe apartamente”; pe telefon ține apăsat pe o zi și trage (în jos = alte apartamente, în dreapta = alte zile) sau, cât ții un deget, atinge cu al doilea alt apartament; pe calculator trage cu mouse-ul în orice direcție sau Shift / ⌘ + clic. Un preț pus aici rămâne fix (nu-l mai schimbă regulile automate) până apeși „Revino la prețul automat”.</div>
       </div>
     </div>
   )

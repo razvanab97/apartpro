@@ -296,7 +296,7 @@ export default function FisaCazareForm(p: P) {
     setStare('trimit')
     try {
       const r = await fetch(`/api/fisa/${p.token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scurt: { scop: f.scop, nevoi: f.nevoi || '', acord: f.acord } }) }).then(y => y.json())
-      if (r.ok) { window.location.replace(window.location.pathname); return }
+      if (r.ok) { try { sessionStorage.setItem('fisa_trimisa_' + p.token, '1') } catch { /* */ } window.location.replace(window.location.pathname); return }
       setMesaj({ ok: false, t: r.eroare || 'Eroare' })
     } catch { setMesaj({ ok: false, t: l === 'ro' ? 'Fără conexiune — reîncercați.' : 'No connection — please try again.' }) }
     setStare('')
@@ -313,7 +313,7 @@ export default function FisaCazareForm(p: P) {
     setStare('trimit')
     try {
       const r = await fetch(`/api/fisa/${p.token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fisa: f }) }).then(x => x.json())
-      if (r.ok) { window.location.replace(window.location.pathname); return }
+      if (r.ok) { try { sessionStorage.setItem('fisa_trimisa_' + p.token, '1') } catch { /* */ } window.location.replace(window.location.pathname); return }
       setMesaj({ ok: false, t: r.eroare || 'Eroare' })
     } catch { setMesaj({ ok: false, t: l === 'ro' ? 'Fără conexiune — reîncercați.' : 'No connection — please try again.' }) }
     setStare('')
