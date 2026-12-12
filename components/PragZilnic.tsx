@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { laLei, cursAzi } from '@/lib/moneda'
 import { CHEIE_PRAG, citesteConfig, venitPeZi, type ConfigPrag } from '@/lib/pragZilnic'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 // Bara „pragul de azi” din antetul Asistentului (cerut direct: „pe zi, în partea de sus, o baghetă care se încarcă pe parcurs
 // ce ajungem la limita de 1300 și, dacă o depășim, să depășească cursorul cu verde, să se vadă și cu cât, dar mic,
@@ -40,8 +41,8 @@ export default function PragZilnic() {
     void incarca()
     const f = () => { void incarca() }
     window.addEventListener('rezervari:modificate', f)
-    const t = setInterval(f, 5 * 60000)
-    return () => { window.removeEventListener('rezervari:modificate', f); clearInterval(t) }
+    const opreste = verificaPeriodic(incarca, 5 * 60000)
+    return () => { window.removeEventListener('rezervari:modificate', f); opreste() }
   }, [incarca])
 
   async function salveazaTinta() {

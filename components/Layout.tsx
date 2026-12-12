@@ -82,6 +82,14 @@ export default function Layout({ children }: { children: ReactNode }) {
         const last = parseInt(localStorage.getItem('sync_last') || '0')
         if (last && Date.now() - last < 1790000) return
         localStorage.setItem('sync_last', Date.now().toString())
+        // o singură sincronizare la 30 min pentru TOATE dispozitivele (Update 375: fiecare telefon / laptop cu „automat”
+        // pornit o făcea separat): revendicare atomică în setari - doar cine reușește sincronizează; o eroare de citire nu
+        // oprește sincronizarea (rămâne cum era)
+        const { supabase } = await import('@/lib/supabase')
+        const K = 'sync_auto_ultim', acum = new Date().toISOString(), prag = new Date(Date.now() - 1790000).toISOString()
+        await supabase.from('setari').upsert({ cheie: K, valoare: '' }, { onConflict: 'cheie', ignoreDuplicates: true })
+        const rev = await supabase.from('setari').update({ valoare: acum }).eq('cheie', K).or(`valoare.is.null,valoare.eq."",valoare.lt."${prag}"`).select('cheie')
+        if (!rev.error && !(rev.data || []).length) return
         const { syncFivestar } = await import('@/lib/syncFivestar')
         const d = new Date()
         const from = new Date(d.getFullYear(), d.getMonth()-1, 1).toISOString().split('T')[0]

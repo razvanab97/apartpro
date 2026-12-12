@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { CATEGORII_NOTIF, getNotifPrefs, setNotifPrefs } from '@/lib/notifPrefs'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 const TIP_ICON: Record<string, string> = {
   acces: '🔑',
@@ -48,15 +49,21 @@ export default function NotificationBell() {
   const [notif, setNotif] = useState<any[]>([])
   const [prefs, setPrefs] = useState<string[]>(() => getNotifPrefs())
 
+  const semnatura = useRef('')
+  // întoarce false când nu s-a schimbat nimic (verificarea periodică se rărește, Update 375)
   async function load() {
-    const { data } = await supabase.from('notificari').select('*').order('data', { ascending: false }).limit(30)
+    const { data, error } = await supabase.from('notificari').select('*').order('data', { ascending: false }).limit(30)
+    if (error) return
+    const sig = JSON.stringify(data || [])
+    if (sig === semnatura.current) return false
+    semnatura.current = sig
     setNotif(data || [])
   }
 
   useEffect(() => {
     ;(async () => { await load() })()
-    const i = setInterval(load, 30000)
-    return () => clearInterval(i)
+    // la 30 s, până la 2 min cât nu apare nimic nou; oprit cât tabul e ascuns, imediat la revenire
+    return verificaPeriodic(load, 30000, { maxMs: 120000 })
   }, [])
 
   function toggleCategorie(key: string) {

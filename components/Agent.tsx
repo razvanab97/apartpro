@@ -14,6 +14,7 @@ import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/c
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
 import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, ETICHETA_DUO, colSalvare, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
 import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet, Clock } from 'lucide-react'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
 // anula / muta rezervari si pregati mesaje). Serverul (/api/agent) citeste baza si PROPUNE actiuni; aici le
@@ -386,8 +387,8 @@ export default function Agent() {
       const prag = Date.now() - 3 * 86400000
       if (viu) setInboxNou(l.filter(m => m?.id && !vazute.includes(m.id) && new Date(m.la).getTime() > prag))
     }).catch(() => {})
-    verifica(); const t = setInterval(verifica, 10 * 60 * 1000)
-    return () => { viu = false; clearInterval(t) }
+    verifica(); const opreste = verificaPeriodic(verifica, 10 * 60 * 1000)
+    return () => { viu = false; opreste() }
   }, [])
   useEffect(() => {
     if (!open || !inboxNou.length) return

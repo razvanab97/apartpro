@@ -90,6 +90,24 @@ export function restrictions(apts: Apt[], de: string, zile: number, t: { set: Se
   return out
 }
 
+// prețurile (set_prices) și minimul de nopți (set_restrictions, pe TOATE zilele, minim 1) dintr-un SINGUR calcul pe zile per
+// apartament (optimizare CPU): înainte, aceleași tarife se calculau o dată pentru prețuri și încă o dată pentru minimul de
+// nopți. Rezultatul e identic cu rates() + minimul calculat separat (verificat pe datele reale înainte de schimbare).
+export function tarifeSiMinim(apts: Apt[], de: string, zile: number, t: { set: SetariTarife; rez: Rez[]; blocari: Blocare[]; azi: string }, excluse: string[] = []) {
+  const reguli: Record<string, Record<string, Record<string, { MinStay: number }>>> = {}
+  const pr = apartamenteActive(apts, excluse).map(a => {
+    const te = tarifEfectiv(t.set, a.id, a.pret_standard), areMan = !!t.set.ajustari.some(x => x.sursa === 'manual' && x.apt === a.id)
+    if (te || areMan) {
+      const toate = calculeazaZile({ aptId: a.id, t: te?.t || { pret: 0 }, set: t.set, rez: t.rez as Parameters<typeof calculeazaZile>[0]['rez'], blocari: t.blocari, azi: t.azi, de, zile })
+      if (te?.t) { const m = Object.fromEntries(toate.map(z => [z.zi, { MinStay: Math.max(1, z.minNopti) }])); reguli[a.id] = Object.fromEntries(RATE_PLANS.map(p => [p.RatePlanId, m])) }
+      const z = toate.filter(x => x.net > 0)
+      return CANAL_PLAN.map(([plan, canal]) => ({ RoomTypeId: a.id, RatePlanId: plan, Entry: z.map(x => ({ Date: x.zi, Rate: String(pretLista(x.net, t.set.canale[canal])) })) }))
+    }
+    return rates([a], de, zile, t)
+  }).flat() as { RoomTypeId: string; RatePlanId: string; Entry: { Date: string; Rate: string }[] }[]
+  return { pr, reguli }
+}
+
 export const cerere = (method: 'set_disp' | 'set_prices' | 'set_restrictions', token: string, body: any) => ({ Method: method, Token: token, Body: body })
 
 // rezervarea primita (Method: reservation) -> forma normalizata; null daca lipseste ceva esential

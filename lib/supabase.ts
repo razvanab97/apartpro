@@ -13,7 +13,9 @@ const supabaseUrl = typeof window !== 'undefined'
 // singura (2 reincercari) inainte ca pagina sa afiseze vreo eroare catre utilizator.
 // Observatorul (components/Observator.tsx, cerut direct: „AI-ul să citească și să urmărească tot ce facem în ERP”)
 // afla de fiecare scriere in baza de date: tabel, operatie, campuri (valorile doar pentru statusuri / canal).
-const CAMPURI_CU_VALOARE = /^(status_|status$|canal$|camera_semnalata$|prioritate$|platit_proprietar$|tip$|categorie$)/
+// apartamentul + datele (fără date personale): Pms5sdAuto le compară cu salvarea anterioară, ca salvarea automată a ferestrei
+// rezervării (care trimite tot rândul) să nu pornească trimiterea spre 5starDesk când s-a schimbat doar telefonul / notele
+const CAMPURI_CU_VALOARE = /^(status_|status$|canal$|camera_semnalata$|prioritate$|platit_proprietar$|tip$|categorie$|apartament_id$|data_checkin$|data_checkout$)/
 function semnaleazaScriere(input: RequestInfo | URL, init: RequestInit | undefined, status: number) {
   try {
     if (typeof window === 'undefined') return

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { nealocateCache, citesteNoteNealocate, type Nealocata } from '@/lib/syncFivestar'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 // Pop-up de atentionare pentru rezervarile nealocate in 5starDesk cu check-in in urmatoarele 4 zile (cerut direct:
 // „când mai sunt 4 zile până la check-in să apară notificare ca pop-up, să ne ocupăm de ele”). Se verifica la pornire
@@ -39,8 +40,8 @@ export default function AlertaNealocate() {
       } catch {}
     }
     const t = setTimeout(verifica, 6000)
-    const i = setInterval(verifica, 30 * 60 * 1000)
-    return () => { viu = false; clearTimeout(t); clearInterval(i) }
+    const opreste = verificaPeriodic(verifica, 30 * 60 * 1000)
+    return () => { viu = false; clearTimeout(t); opreste() }
   }, [])
 
   if (!arata || !lista.length || pathname === '/calendar') return null

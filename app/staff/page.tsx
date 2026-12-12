@@ -5,6 +5,7 @@ import { supabase, normalizeWaPhone, aziLocal } from '@/lib/supabase'
 import { aptCuGhid, cuLinkGhid } from '@/lib/ghidLink'
 import { ConnectionError } from '@/components/ui'
 import { salveazaTaxaCuratenie, stergeTaxaCuratenie } from '@/lib/taxeCuratenie'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 const CODE = '1111'
 const P = (n:number) => String(n).padStart(2,'0')
@@ -87,8 +88,7 @@ export default function StaffPage() {
 
   useEffect(() => {
     if (!auth) return
-    const i = setInterval(()=>{ loadBaniPending(); loadMesajZi(); loadLenjerii() }, 30000)
-    return ()=>clearInterval(i)
+    return verificaPeriodic(()=>Promise.all([loadBaniPending(), loadMesajZi(), loadLenjerii()]), 30000)
   }, [auth, data])
 
   async function loadBaniPending() {

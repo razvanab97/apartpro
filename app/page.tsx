@@ -14,6 +14,7 @@ import FataDeAnulTrecut from '@/components/FataDeAnulTrecut'
 import SanatateRezervari from '@/components/SanatateRezervari'
 import { useEvolutieLunara, GraficVenituri } from '@/components/EvolutieLunara'
 import { laLei } from '@/lib/moneda'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 // pastreaza o singura rezervare per apartament (evita duplicate din import/sync), preferand-o pe cea cu telefon
 // ultima zi a lunii, in local time (YYYY-MM-DD) - .toISOString() ar muta data cu o zi
@@ -304,8 +305,8 @@ export default function DashboardPage() {
   }
   useEffect(()=>{
     sincronizeazaStareMesaje()
-    const id=setInterval(sincronizeazaStareMesaje,20000)
-    return ()=>clearInterval(id)
+    // la 20 s doar cu tabul vizibil, fără cereri suprapuse, imediat la revenire (Update 375)
+    return verificaPeriodic(sincronizeazaStareMesaje,20000)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[])
   useEffect(()=>{ if(mesajeListOpen){ sincronizeazaStareMesaje(); citesteCuratenie() } },[mesajeListOpen]) // eslint-disable-line react-hooks/exhaustive-deps

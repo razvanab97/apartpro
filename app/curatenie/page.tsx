@@ -10,6 +10,7 @@ import { format } from 'date-fns'
 import RaportTaxeCuratenie from '@/components/RaportTaxeCuratenie'
 import { stergeCuratenieGata } from '@/lib/taxeCuratenie'
 import { ro } from 'date-fns/locale'
+import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 function nrLen(p:number){ if(p<=2) return 1; if(p<=4) return 2; if(p<=6) return 3; return 4 }
 // nr_persoane vine aproape mereu 1 din sincronizarea automata (Airbnb/Booking nu trimit
@@ -125,8 +126,7 @@ export default function CuratenePage() {
 
   useEffect(()=>{
     loadLenjerii()
-    const i = setInterval(loadLenjerii, 30000)
-    return ()=>clearInterval(i)
+    return verificaPeriodic(loadLenjerii, 30000)
   }, [])
 
   async function loadLenjerii() {
@@ -180,8 +180,7 @@ export default function CuratenePage() {
     loadProbleme()
     loadBaniPending()
     loadMesajZi()
-    const i = setInterval(()=>{ loadStaffStatus(); loadBaniPending() }, 30000)
-    return ()=>clearInterval(i)
+    return verificaPeriodic(()=>Promise.all([loadStaffStatus(), loadBaniPending()]), 30000)
   }, [selectedDate])
 
   async function loadMesajZi() {
