@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta, type Fisa } from '@/lib/fisaCazare'
+import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta, fisaDinIdentitate, type Fisa, type IdentitateManuala } from '@/lib/fisaCazare'
 import { clientDinFisa } from '@/lib/fisaFactura'
 import type { Vizite, EtapaVizita, TipVizita, CeCopiat } from '@/lib/fisaVizite'
 import { tipCopiere } from '@/lib/fisaVizite'
@@ -103,6 +103,19 @@ export async function salveazaPrecompletare(rezId: string, f: Fisa): Promise<str
   if (error) return error.message
   await salveazaFacturaPF(rezId, f).catch(() => null)
   return null
+}
+
+// Update 382: datele de identificare scrise de mână în apartpro (lib/fisaCazare fisaDinIdentitate). Fișa completată de
+// oaspete rămâne completată (se corectează doar identitatea); altfel devine / rămâne precompletată. Factura nu se atinge
+// aici (fereastra rezervării are datele de facturare deschise și le salvează singură).
+export async function salveazaIdentitate(rezId: string, x: Partial<IdentitateManuala>): Promise<{ eroare?: string; f?: Fisa }> {
+  const st = await citesteFisa(rezId)
+  if (st === TABEL_LIPSA) return { eroare: 'Tabelul fișelor nu există încă' }
+  const { f, eroare } = fisaDinIdentitate(st?.date, x)
+  if (!f) return { eroare }
+  if (DEMO) { mem.set(rezId, { ...mem.get(rezId), date: f, completata_la: st?.completata_la || '' }); return { f } }
+  const { error } = await supabase.from('fise_cazare').upsert({ rezervare_id: rezId, date: f, completata_la: st?.completata_la || null }, { onConflict: 'rezervare_id' })
+  return error ? { eroare: error.message } : { f }
 }
 
 // fișa scurtă a oaspetelui (Update 371): datele precompletate + scopul + ce mai are nevoie + acordul

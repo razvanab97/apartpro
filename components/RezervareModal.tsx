@@ -1,6 +1,6 @@
 'use client'
 import { oreRezervare, textOre } from '@/lib/oreRezervare'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase, normalizeWaPhone, pretRezervareText, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_DECONT_LABEL, STATUS_FACTURARE_LABEL, numVal, numInput, areDecontProprietar, type Apartament } from '@/lib/supabase'
 import { X, Minus, Plus, Hash, ChevronDown, FileText, ExternalLink, Loader2, Moon, AlertTriangle, Phone, MessageCircle, Globe, Handshake, CircleDot, CalendarDays, Wallet, Receipt, History } from 'lucide-react'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
@@ -14,7 +14,7 @@ import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
 import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
 import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
 import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, eCopiere, type Vizite } from '@/lib/fisaVizite'
-import { identitateRezervare } from '@/lib/fisaCazare'
+import IdentitateOaspete from '@/components/IdentitateOaspete'
 import { clientDinFisa } from '@/lib/fisaFactura'
 import WhatsappRezervare from '@/components/WhatsappRezervare'
 import { CULOARE_OPTIUNI, CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
@@ -839,21 +839,13 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               </div>
             </Group>
 
-            {/* Update 379: datele din buletin / fișă (CNP, act, domiciliu) - unde sunt salvate și ce lipsește */}
-            {editing.id && (() => {
-              const idt = identitateRezervare({ fisa: fisaRez, observatii: editing.observatii, cand: candIst })
-              return (
-                <Group title="Date de identificare">
-                  <div data-identitate data-identitate-ton={idt.ton} style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-                    <div data-identitate-sursa style={{ color: { bun: '#4ADE80', atentie: '#FCD34D', neutru: C.muted }[idt.ton], fontWeight: 600 }}>🪪 {idt.sursa}</div>
-                    {idt.randuri.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0,1fr)', gap: '4px 14px' }}>
-                      {idt.randuri.map(([k, v]) => <Fragment key={k}><span style={{ color: C.muted }}>{k}</span><span data-identitate-camp={k} className={/CNP|pașaport|Buletin|Pașaport/.test(k) ? 'rz-mono' : undefined} style={{ fontWeight: 600, overflowWrap: 'anywhere', color: v ? C.text : C.amber }}>{v || 'lipsește'}</span></Fragment>)}
-                    </div>}
-                    {idt.lipsa.length > 0 && <div style={{ fontSize: 11.5, color: C.faint }}>Ce lipsește se completează de oaspete în fișa de cazare (linkul de check-in din fila WhatsApp).</div>}
-                  </div>
-                </Group>
-              )
-            })()}
+            {/* Update 379 + 382: datele din buletin / fișă (CNP, act, domiciliu) - la vedere și completabile de mână */}
+            {editing.id && (
+              <Group title="Date de identificare">
+                <IdentitateOaspete rezId={editing.id} numeClient={editing.nume_client || ''} observatii={editing.observatii || ''} fisa={fisaRez} cand={candIst}
+                  onSalvat={date => setFisaRez(f => ({ ...(f || {}), date }))} />
+              </Group>
+            )}
 
             <Group title="Observații">
               <textarea value={editing.observatii || ''} onChange={e => set({ observatii: e.target.value })} rows={2} placeholder="Notițe interne..." style={{ resize: 'vertical' }} />

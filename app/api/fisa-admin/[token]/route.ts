@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { eGazdaGhid } from '@/lib/gazdeGhid'
-import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA, citesteVizite, VIZITE_LIPSA, citesteAccesDeLa, setAccesDeLa } from '@/lib/fisaCazareServer'
+import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA, citesteVizite, VIZITE_LIPSA, citesteAccesDeLa, setAccesDeLa, salveazaIdentitate } from '@/lib/fisaCazareServer'
 import { fisaDinAct, precompletareCompleta } from '@/lib/fisaCazare'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): starea fișei și butonul de urgență „acces fără fișă”.
@@ -20,7 +20,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const [st, viz, accesDeLa] = await Promise.all([citesteFisa(token), citesteVizite(token), citesteAccesDeLa(token)])
   if (st === TABEL_LIPSA) return NextResponse.json({ ok: true, oprit: true }, { headers: fara })
   const pre = !st?.completata_la && precompletareCompleta(st?.date)
-  return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, date: st?.completata_la || pre ? st!.date : null, precompletata: pre,
+  return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, // Update 382: și datele incomplete (scrise de mână / din buletin), ca fereastra rezervării să le arate pentru completare
+    date: st?.completata_la || pre || st?.date?.precompletata ? st!.date : null, precompletata: pre,
     fara_fisa: !!st?.fara_fisa, fara_fisa_la: st?.fara_fisa_la || null,
     // Update 376: istoricul linkului (prima / ultima deschidere, datele de acces văzute)
     vizite: viz === VIZITE_LIPSA ? null : viz, vizite_lipsa: viz === VIZITE_LIPSA, checkin: rez?.data_checkin || null,
@@ -39,6 +40,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     const f = fisaDinAct(corp.precompletare, rez.nume_client || '', String(corp.sursa || 'aplicatie').slice(0, 20))
     const e = await salveazaPrecompletare(token, f)
     return NextResponse.json(e ? { ok: false, eroare: e } : { ok: true, completa: precompletareCompleta(f) }, { headers: fara })
+  }
+  // Update 382: datele de identificare scrise de mână (CNP / act / domiciliu)
+  if (corp?.identitate && typeof corp.identitate === 'object') {
+    if (!(await rezervareDinToken(token))) return NextResponse.json({ ok: false, eroare: 'Rezervare negăsită' }, { status: 400, headers: fara })
+    const r = await salveazaIdentitate(token, corp.identitate)
+    return NextResponse.json(r.eroare ? { ok: false, eroare: r.eroare } : { ok: true, date: r.f, precompletata: precompletareCompleta(r.f) }, { headers: fara })
   }
   // Update 380: ora de activare a datelor de acces (ISO) sau null = imediat
   if ('acces_de_la' in (corp || {})) {

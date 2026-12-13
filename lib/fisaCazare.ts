@@ -149,9 +149,10 @@ export function identitateRezervare(o: { fisa?: { completata_la?: string | null;
     const lipsa = randuri.filter(([k, v]) => !v.trim() && k !== 'Data nașterii').map(([k]) => k)
     // doar țara (fără localitate / adresă) nu e un domiciliu
     if (!String(d.adresa || '').trim() && !String(d.localitate || '').trim() && !lipsa.includes('Domiciliu')) { lipsa.push('Domiciliu'); randuri[randuri.length - 1][1] += ' (fără localitate și adresă)' }
-    const dinAct = d.precompletata ? `Din ${a?.tip_act === 'pasaport' ? 'pașaport' : 'buletin'}, salvat la crearea rezervării (${d.precompletata.sursa === 'calendar' ? 'Calendar' : 'Asistent'})` : ''
+    const dinAct = !d.precompletata ? '' : d.precompletata.sursa === 'manual' ? 'Completate de mână în apartpro'
+      : `Din ${a?.tip_act === 'pasaport' ? 'pașaport' : 'buletin'}, salvat la crearea rezervării (${d.precompletata.sursa === 'calendar' ? 'Calendar' : 'Asistent'})`
     const sursa = o.fisa?.completata_la ? (dinAct ? `${dinAct} · fișa confirmată de oaspete ${cand(o.fisa.completata_la)}` : `Din fișa de cazare completată de oaspete · ${cand(o.fisa.completata_la)}`)
-      : `${dinAct}${d.precompletata?.la ? ` · ${cand(d.precompletata.la)}` : ''} · oaspetele încă n-a confirmat fișa scurtă`
+      : `${dinAct}${d.precompletata?.la ? ` · ${cand(d.precompletata.la)}` : ''} · ${lipsa.length ? 'oaspetele completează restul în fișa de cazare' : 'oaspetele încă n-a confirmat fișa scurtă'}`
     return { sursa, ton: lipsa.length ? 'atentie' : 'bun', randuri, lipsa }
   }
   const obs = o.observatii || '', cnp = /CNP:\s*(\d{13})/i.exec(obs)?.[1], pasp = /Pa[șs]aport:\s*([A-Z0-9]{5,})/i.exec(obs)?.[1]
@@ -161,4 +162,30 @@ export function identitateRezervare(o: { fisa?: { completata_la?: string | null;
       randuri: [[cnp ? 'CNP' : 'Nr. pașaport', (cnp || pasp)!], ...(nastere ? [['Data nașterii', zz(nastere)] as [string, string]] : []), ['Domiciliu', '']], lipsa: ['Domiciliu'] }
   }
   return { sursa: 'Încă nu avem datele de identificare — le trimite oaspetele prin fișa de cazare (linkul de check-in)', ton: 'neutru', randuri: [], lipsa: [] }
+}
+
+// ── Datele de identificare completate de mână în apartpro (Update 382, cerut direct: „și când nu sunt completate să
+// apară secțiunile de adresă și CNP, astfel încât dacă le știm noi din privat să le adăugăm”). Se scriu în aceeași
+// fișă ca buletinul scanat (fise_cazare.date): ce exista (scopul, factura pe firmă, poza actului) rămâne; o fișă nouă
+// devine „precompletată” (sursa „manual”) - completă, oaspetele vede doar fișa scurtă. Pur (testat).
+export type IdentitateManuala = { prenume: string; nume: string; tip_act: 'buletin' | 'pasaport'; cnp: string; serie: string; numar: string; tara_domiciliu: string; localitate: string; adresa: string }
+export function fisaDinIdentitate(baza: Fisa | null | undefined, x: Partial<IdentitateManuala>, la = new Date().toISOString()): { f?: Fisa; eroare?: string } {
+  const s = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+  const pas = x.tip_act === 'pasaport'
+  const cnp = pas ? s(x.cnp, 14).replace(/\s/g, '').toUpperCase() : s(x.cnp, 20).replace(/\D/g, '')
+  if (!pas && cnp && !cnpValid(cnp)) return { eroare: 'CNP-ul nu e valid (13 cifre, cifra de control)' }
+  if (pas && cnp && !/^[A-Z0-9]{5,14}$/.test(cnp)) return { eroare: 'Numărul pașaportului: 5–14 litere / cifre' }
+  const b = baza || fisaGoala()
+  const serie = s(x.serie, 4).toUpperCase(), numar = s(x.numar, 14).replace(/\s/g, '').toUpperCase()
+  const vechi = b.din_act
+  const f: Fisa = {
+    ...b,
+    prenume: s(x.prenume, 60), nume: s(x.nume, 60),
+    tara_domiciliu: s(x.tara_domiciliu, 60), localitate: s(x.localitate, 80), adresa: s(x.adresa, 200), cnp,
+    din_act: { tip_act: pas ? 'pasaport' : 'buletin', serie: pas ? '' : serie, numar: pas ? cnp : numar, tara: vechi?.tara || '', cnp: pas ? '' : cnp,
+      data_nasterii: (!pas && nastereDinCnp(cnp)) || vechi?.data_nasterii || '', judet: vechi?.judet || '', localitate: vechi?.localitate || '', strada: vechi?.strada || '',
+      nume: `${s(x.prenume, 60)} ${s(x.nume, 60)}`.trim(), citit_la: vechi?.citit_la || '' },
+    precompletata: b.precompletata || { la, sursa: 'manual' },
+  }
+  return { f }
 }
