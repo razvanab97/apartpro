@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { GHID_BAZA } from '@/lib/gazdeGhid'
 import { linkFisa, areDateAct } from '@/lib/fisaCazare'
+import { accesBlocat, candText } from '@/lib/accesProgramat'
 
 // Linkul ghidului de check-in in mesajul „Date acces” trimis la sosire (cerut direct: „la locatiile unde avem date de
 // check in, informatia in mesajul pe care l trimitem clientilor la sosire - gasiti in acest link, va rog sa urmariti cu
@@ -39,16 +40,20 @@ export async function aptCuGhid(): Promise<Map<string, InfoGhid>> {
   }))
 }
 
-export const textGhid = (url: string) =>
-  `📖 *Ghidul de check-in:* toate detaliile de acces (adresa, parcarea, intrarea, codul de acces, Wi-Fi-ul și regulile casei) le găsiți pas cu pas în linkul de mai jos. Vă rugăm să îl parcurgeți cu atenție înainte de sosire.\n👉 ${url}`
+// deLa (Update 380): ora programată de la care linkul arată datele de acces
+const randOra = (deLa?: string | null) => deLa ? `\n🕒 Detaliile de acces devin vizibile în link de la *${candText(deLa)}*.` : ''
+export const textGhid = (url: string, deLa?: string | null) =>
+  `📖 *Ghidul de check-in:* toate detaliile de acces (adresa, parcarea, intrarea, codul de acces, Wi-Fi-ul și regulile casei) le găsiți pas cu pas în linkul de mai jos. Vă rugăm să îl parcurgeți cu atenție înainte de sosire.${randOra(deLa)}\n👉 ${url}`
 
 // Fișa de cazare (cerut direct: „pe fiecare rezervare să vină în logica scrisă mai sus” + „regulile la toate locațiile”):
 // oaspetele completează fișa în linkul personal, apoi vede datele de acces. Codurile NU mai pleacă direct în WhatsApp
 // decât la rezervările directe care au deja datele din buletin (ele sar peste fișă).
-export const textFisa = (url: string, cuGhid: boolean) =>
-  `📝 *Fișa de cazare (check-in online):* conform legii, vă rugăm să completați fișa de cazare în linkul de mai jos — durează un minut.${cuGhid ? ' Imediat după, vedeți toate detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei).' : ''}\n👉 ${url}`
+export const textFisa = (url: string, cuGhid: boolean, deLa?: string | null) =>
+  `📝 *Fișa de cazare (check-in online):* conform legii, vă rugăm să completați fișa de cazare în linkul de mai jos — durează un minut.${cuGhid ? (deLa ? ` Detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei) devin vizibile în același link de la *${candText(deLa)}*.` : ' Imediat după, vedeți toate detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei).') : ''}\n👉 ${url}`
 
-type RezMsg = { id?: string; canal?: string | null; observatii?: string | null } | null | undefined
+// acces_de_la (Update 380): ora programată a datelor de acces; cât e în viitor, codurile nu pleacă direct în mesaj
+type RezMsg = { id?: string; canal?: string | null; observatii?: string | null; acces_de_la?: string | null } | null | undefined
+const oraProg = (rez: RezMsg) => accesBlocat(rez?.acces_de_la) ? rez!.acces_de_la! : null
 
 function insereaza(msg: string, ...bucati: string[]): string {
   const par = msg.split(/\n\s*\n/)
@@ -65,10 +70,11 @@ export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null
   if (rez?.id) {
     const url = linkFisa(rez.id)
     if (msg.includes(url)) return msg
-    if (!areDateAct(rez)) return insereaza(msg, textFisa(url, areGhid))
+    const deLa = oraProg(rez)
+    if (!areDateAct(rez)) return insereaza(msg, textFisa(url, areGhid, deLa))
     if (!areGhid) return msg
     const info = cuGhid!.get(apt!.id!)
-    return insereaza(msg, ...(cuDate && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url))
+    return insereaza(msg, ...(cuDate && !deLa && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url, deLa))
   }
   if (!areGhid) return msg
   const info = cuGhid!.get(apt!.id!), url = linkGhid(apt, info?.scurt)
@@ -81,5 +87,5 @@ export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null
 export function cuLinkFisa(msg: string, rez: RezMsg, areGhid: boolean): string {
   if (!rez?.id || areDateAct(rez)) return msg
   const url = linkFisa(rez.id)
-  return msg.includes(url) ? msg : insereaza(msg, textFisa(url, areGhid))
+  return msg.includes(url) ? msg : insereaza(msg, textFisa(url, areGhid, oraProg(rez)))
 }

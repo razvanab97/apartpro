@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { eGazdaGhid } from '@/lib/gazdeGhid'
-import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA, citesteVizite, VIZITE_LIPSA } from '@/lib/fisaCazareServer'
+import { citesteFisa, setUrgenta, rezervareDinToken, areDateAct, salveazaPrecompletare, TABEL_LIPSA, citesteVizite, VIZITE_LIPSA, citesteAccesDeLa, setAccesDeLa } from '@/lib/fisaCazareServer'
 import { fisaDinAct, precompletareCompleta } from '@/lib/fisaCazare'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): starea fișei și butonul de urgență „acces fără fișă”.
@@ -17,13 +17,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   if (!permis(req)) return NextResponse.json({ ok: false }, { status: 403, headers: fara })
   const { token } = await params
   const rez = await rezervareDinToken(token)
-  const [st, viz] = await Promise.all([citesteFisa(token), citesteVizite(token)])
+  const [st, viz, accesDeLa] = await Promise.all([citesteFisa(token), citesteVizite(token), citesteAccesDeLa(token)])
   if (st === TABEL_LIPSA) return NextResponse.json({ ok: true, oprit: true }, { headers: fara })
   const pre = !st?.completata_la && precompletareCompleta(st?.date)
   return NextResponse.json({ ok: true, valabil: !!rez, dateAct: rez ? areDateAct(rez) : false, completata_la: st?.completata_la || null, date: st?.completata_la || pre ? st!.date : null, precompletata: pre,
     fara_fisa: !!st?.fara_fisa, fara_fisa_la: st?.fara_fisa_la || null,
     // Update 376: istoricul linkului (prima / ultima deschidere, datele de acces văzute)
-    vizite: viz === VIZITE_LIPSA ? null : viz, vizite_lipsa: viz === VIZITE_LIPSA, checkin: rez?.data_checkin || null }, { headers: fara })
+    vizite: viz === VIZITE_LIPSA ? null : viz, vizite_lipsa: viz === VIZITE_LIPSA, checkin: rez?.data_checkin || null,
+    // Update 380: ora de la care oaspetele vede datele de acces (null = imediat, ca până acum)
+    acces_de_la: accesDeLa }, { headers: fara })
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
@@ -37,6 +39,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     const f = fisaDinAct(corp.precompletare, rez.nume_client || '', String(corp.sursa || 'aplicatie').slice(0, 20))
     const e = await salveazaPrecompletare(token, f)
     return NextResponse.json(e ? { ok: false, eroare: e } : { ok: true, completa: precompletareCompleta(f) }, { headers: fara })
+  }
+  // Update 380: ora de activare a datelor de acces (ISO) sau null = imediat
+  if ('acces_de_la' in (corp || {})) {
+    const la = corp.acces_de_la
+    if (la !== null && (typeof la !== 'string' || isNaN(Date.parse(la)) || Date.parse(la) > Date.now() + 60 * 86400_000)) return NextResponse.json({ ok: false, eroare: 'Ora nu e validă' }, { status: 400, headers: fara })
+    if (!(await rezervareDinToken(token))) return NextResponse.json({ ok: false, eroare: 'Rezervare negăsită' }, { status: 400, headers: fara })
+    const e = await setAccesDeLa(token, la ? new Date(la).toISOString() : null)
+    return NextResponse.json(e ? { ok: false, eroare: e } : { ok: true, acces_de_la: la ? new Date(la).toISOString() : null }, { headers: fara })
   }
   const { urgenta } = corp
   if (typeof urgenta !== 'boolean' || !(await rezervareDinToken(token))) return NextResponse.json({ ok: false, eroare: 'Cerere invalidă' }, { status: 400, headers: fara })

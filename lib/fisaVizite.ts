@@ -4,13 +4,13 @@
 // Deschiderea se notează din pagina oaspetelui (JavaScript), nu la randarea pe server - previzualizarea linkului făcută de
 // WhatsApp / Facebook nu rulează JavaScript, deci nu se numără. Pur (testat): tipuri, dispozitivul, stadiul estimat.
 
-export type EtapaVizita = 'fisa' | 'fisa_scurta' | 'acces' | 'mesaj'
+export type EtapaVizita = 'fisa' | 'fisa_scurta' | 'acces' | 'mesaj' | 'asteptare'
 export type TipVizita = 'deschidere' | 'reincarcare' | 'revenire' | 'dupa_fisa'
 export type EvenimentVizita = { la: string; etapa: EtapaVizita | string; disp: string; tip: TipVizita | string }
 // wifi_prima_la / wifi_ultima_la: prima / ultima copiere a numelui sau parolei Wi-Fi (Update 379) - lipsesc până la migrare
 export type Vizite = { prima_la: string; ultima_la: string; nr: number; acces_prima_la: string | null; acces_ultima_la: string | null; wifi_prima_la?: string | null; wifi_ultima_la?: string | null; evenimente: EvenimentVizita[] }
 
-export const ETAPE: EtapaVizita[] = ['fisa', 'fisa_scurta', 'acces', 'mesaj']
+export const ETAPE: EtapaVizita[] = ['fisa', 'fisa_scurta', 'acces', 'mesaj', 'asteptare']
 export const TIPURI: TipVizita[] = ['deschidere', 'reincarcare', 'revenire', 'dupa_fisa']
 
 // Update 379 (cerut direct: „să vedem în istoric momentul în care un oaspete copiază adresa de Wi-Fi și parola - de aici
@@ -41,7 +41,7 @@ export function dispozitivDinUA(ua: string): string {
 // roboții care totuși rulează JavaScript (rar) nu se numără
 export const eRobot = (ua: string) => !/^Mozilla\//.test(String(ua || '')) || /bot|crawl|spider|slurp|preview|facebookexternalhit|HeadlessChrome|Lighthouse/i.test(String(ua || ''))
 
-export const ETAPA_TEXT: Record<string, string> = { fisa: 'fișa de cazare', fisa_scurta: 'fișa scurtă', acces: 'datele de acces', mesaj: 'mesajul „vi le trimitem pe WhatsApp”' }
+export const ETAPA_TEXT: Record<string, string> = { fisa: 'fișa de cazare', fisa_scurta: 'fișa scurtă', acces: 'datele de acces', mesaj: 'mesajul „vi le trimitem pe WhatsApp”', asteptare: 'pagina de așteptare (datele de acces încă neactivate)' }
 export const TIP_TEXT: Record<string, string> = { deschidere: 'a deschis linkul', reincarcare: 'a reîncărcat pagina', revenire: 'a revenit pe pagină', dupa_fisa: 'a trimis fișa',
   copiat_wifi: 'a copiat numele rețelei Wi-Fi', copiat_parola_wifi: 'a copiat parola Wi-Fi', copiat_cod: 'a copiat codul de acces' }
 

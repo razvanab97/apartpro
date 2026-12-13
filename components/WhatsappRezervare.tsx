@@ -20,6 +20,7 @@ type Mesaj = { k: string; titlu: string; text: string; grup: 'standard' | 'apart
 async function copiaza(t: string) { try { await navigator.clipboard.writeText(t); return true } catch { return false } }
 
 export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }: { rezervare: any; activ: boolean; onMergiLaTelefon?: () => void }) {
+  const [accesDeLa, setAccesDeLa] = useState<string | null>(null)
   const aptId: string = rezervare?.apartament_id || ''
   // ref, nu state: un setState aici re-randa componenta si cleanup-ul (viu = false) arunca raspunsurile care soseau dupa
   // (ghidul, datele de check-in, sabloanele apartamentului nu ajungeau niciodata in mesaje)
@@ -66,11 +67,13 @@ export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }
   const r = useMemo(() => ({ ...rezervare, apartament: { ...(rezervare?.apartament || {}), ...(apt || {}), id: aptId } }), [rezervare, apt, aptId])
   const aptG = apt ? { id: apt.id, nota: apt.nota } : rezervare?.apartament || null
 
+  // Update 380: ora programată a datelor de acces (din FisaStare) -> mesajele spun de la ce oră, fără coduri direct în text
+  const rezM = useMemo(() => rezervare ? { ...rezervare, acces_de_la: accesDeLa } : rezervare, [rezervare, accesDeLa])
   const mesaje: Mesaj[] = [
-    { k: 'confirmare', titlu: '✅ Confirmare rezervare', grup: 'standard', text: cuLinkFisa(msgConfirmareRezervare(r), rezervare, !!(aptG?.id && ghid?.has(aptG.id))) },
-    { k: 'sosire', titlu: '📅 Reminder sosire', grup: 'standard', text: cuLinkFisa(msgCheckin(r, setari.checkin_confirmare), rezervare, !!(aptG?.id && ghid?.has(aptG.id))) },
-    { k: 'acces', titlu: '🔑 Date acces', grup: 'standard', text: cuLinkGhid(msgAcces(r, setari.checkin_acces), aptG, ghid, false, rezervare) },
-    { k: 'gata', titlu: '🏠 Gata locația', grup: 'standard', text: cuLinkGhid(msgGataAcces(r, gata), aptG, ghid, true, rezervare) },
+    { k: 'confirmare', titlu: '✅ Confirmare rezervare', grup: 'standard', text: cuLinkFisa(msgConfirmareRezervare(r), rezM, !!(aptG?.id && ghid?.has(aptG.id))) },
+    { k: 'sosire', titlu: '📅 Reminder sosire', grup: 'standard', text: cuLinkFisa(msgCheckin(r, setari.checkin_confirmare), rezM, !!(aptG?.id && ghid?.has(aptG.id))) },
+    { k: 'acces', titlu: '🔑 Date acces', grup: 'standard', text: cuLinkGhid(msgAcces(r, setari.checkin_acces), aptG, ghid, false, rezM) },
+    { k: 'gata', titlu: '🏠 Gata locația', grup: 'standard', text: cuLinkGhid(msgGataAcces(r, gata), aptG, ghid, true, rezM) },
     { k: 'checkout', titlu: '🌅 Check-out', grup: 'standard', text: msgCheckoutGen(r, coApt) },
     { k: 'alta_locatie', titlu: '🔁 Problemă — propune altă locație', grup: 'standard', text: msgAltaLocatie() },
     ...sabloane.map((s: any): Mesaj => ({ k: 's_' + s.id, grup: 'apartament', titlu: s.titlu || TIP_SABLON[s.tip] || s.tip,
@@ -133,7 +136,7 @@ export default function WhatsappRezervare({ rezervare, activ, onMergiLaTelefon }
         </> : <button type="button" className="rz-btn" onClick={onMergiLaTelefon}>Adaugă telefonul</button>}
       </div>
 
-      <FisaStare rezId={rezervare?.id} activ={activ} />
+      <FisaStare rezId={rezervare?.id} activ={activ} areGhid={!!(aptG?.id && ghid?.has(aptG.id))} onAcces={setAccesDeLa} />
 
       <div className="wa-layout">
         <nav className="wa-lista" aria-label="Mesaje prestabilite">

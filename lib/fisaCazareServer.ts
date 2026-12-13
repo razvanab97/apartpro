@@ -3,6 +3,7 @@ import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta,
 import { clientDinFisa } from '@/lib/fisaFactura'
 import type { Vizite, EtapaVizita, TipVizita, CeCopiat } from '@/lib/fisaVizite'
 import { tipCopiere } from '@/lib/fisaVizite'
+import { cheieAcces } from '@/lib/accesProgramat'
 
 // Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
 // Tabelul fise_cazare (o fișă pe rezervare). Cu FISA_DEMO=1 (doar local, pentru probă) fișele stau în memoria
@@ -154,3 +155,19 @@ export async function citesteVizite(rezId: string): Promise<Vizite | null | type
 export function stergeViziteDemo(rezId: string) { if (DEMO) memVizite.delete(rezId) }
 
 export { areDateAct } from '@/lib/fisaCazare'
+
+// ── Datele de acces programate (Update 380, lib/accesProgramat): ora din setari acces_de_la_<rezervare> ──
+const memAcces: Map<string, string> = ((globalThis as { __accesDemo?: Map<string, string> }).__accesDemo ||= new Map())
+export async function citesteAccesDeLa(rezId: string): Promise<string | null> {
+  if (DEMO) return memAcces.get(rezId) || null
+  const { data } = await supabase.from('setari').select('valoare').eq('cheie', cheieAcces(rezId)).maybeSingle()
+  const v = String(data?.valoare || '').trim()
+  return v && !isNaN(Date.parse(v)) ? v : null
+}
+export async function setAccesDeLa(rezId: string, la: string | null): Promise<string | null> {
+  if (DEMO) { if (la) memAcces.set(rezId, la); else memAcces.delete(rezId); return null }
+  const { error } = la ? await supabase.from('setari').upsert({ cheie: cheieAcces(rezId), valoare: la }, { onConflict: 'cheie' })
+    : await supabase.from('setari').delete().eq('cheie', cheieAcces(rezId))
+  return error ? error.message : null
+}
+export function stergeAccesDemo(rezId: string) { if (DEMO) memAcces.delete(rezId) }

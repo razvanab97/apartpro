@@ -1,21 +1,28 @@
 'use client'
 import { Fragment, useEffect, useState } from 'react'
 import { linkFisa } from '@/lib/fisaCazare'
+import { prezeturi, candText, ramas, accesBlocat, acumMs } from '@/lib/accesProgramat'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): completată / necompletată, linkul personal și butonul de
 // urgență „acces fără fișă” - discret, cu confirmare (cerut direct: „buton de urgență, dar nu foarte evident, astfel
 // încât să nu profite oaspeții”). Oaspetele nu are niciun buton de ocolire: pe pagina lui e doar WhatsApp-ul nostru.
 
-type Stare = { oprit?: boolean; valabil?: boolean; dateAct?: boolean; precompletata?: boolean; completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null }
+type Stare = { acces_de_la?: string | null; checkin?: string | null; oprit?: boolean; valabil?: boolean; dateAct?: boolean; precompletata?: boolean; completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null }
 const ora = (s?: string | null) => s ? new Date(s).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }) : ''
 const SCOP: Record<string, string> = { turism: 'Turism', afaceri: 'Afaceri', altul: 'Altul' }
 
-export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boolean }) {
+// areGhid: locația are ghid de check-in (doar acolo există date de acces în link de programat); onAcces: ora de activare -> mesajele
+export default function FisaStare({ rezId, activ, areGhid, onAcces }: { rezId?: string; activ: boolean; areGhid?: boolean; onAcces?: (la: string | null) => void }) {
   const [s, setS] = useState<Stare | null>(null)
   const [vezi, setVezi] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [copiat, setCopiat] = useState(false)
   const [err, setErr] = useState('')
+  const [prog, setProg] = useState(false)       // panoul de programare deschis
+  const [manual, setManual] = useState('')      // ora aleasă de mână (datetime-local)
+  const [, setTic] = useState(0)                // „peste … ” se actualizează
+  useEffect(() => { if (!s?.acces_de_la) return; const id = setInterval(() => setTic(x => x + 1), 30_000); return () => clearInterval(id) }, [s?.acces_de_la])
+  useEffect(() => { onAcces?.(s?.acces_de_la || null) }, [s?.acces_de_la])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const incarca = () => { if (rezId) fetch(`/api/fisa-admin/${rezId}`, { cache: 'no-store' }).then(r => r.json()).then(d => d?.ok && setS(d)).catch(() => {}) }
   useEffect(() => { if (activ && rezId) incarca() }, [activ, rezId])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -26,6 +33,14 @@ export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boo
     const r = await fetch(`/api/fisa-admin/${rezId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urgenta: da }) }).then(x => x.json()).catch(() => null)
     if (!r?.ok) { setErr(r?.eroare || 'Nu am putut salva'); return }
     setConfirm(false); incarca()
+  }
+  // Update 380 (cerut direct: „să putem selecta - doar la cele pe care le luăm personal - o oră de la care oaspetele are acces
+  // în link”): până la ora setată, linkul arată pagina de așteptare (rezervarea + în cât timp apar datele de acces)
+  async function programeaza(la: string | null) {
+    setErr('')
+    const r = await fetch(`/api/fisa-admin/${rezId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acces_de_la: la }) }).then(x => x.json()).catch(() => null)
+    if (!r?.ok) { setErr(r?.eroare || 'Nu am putut salva ora'); return }
+    setProg(false); setManual(''); setS(x => x && { ...x, acces_de_la: r.acces_de_la })
   }
   const link = linkFisa(rezId), d = s.date || {}
   const [icon, titlu, sub, culoare] = s.completata_la ? ['✅', 'Fișă de cazare completată', ora(s.completata_la), '#4ADE80']
@@ -54,6 +69,36 @@ export default function FisaStare({ rezId, activ }: { rezId?: string; activ: boo
         </div>
       )}
       {/* istoricul linkului de check-in: în fila Istoric a rezervării (Update 377) */}
+      {areGhid && (() => {
+        const deLa = s.acces_de_la || null, blocat = accesBlocat(deLa)
+        return (
+          <div data-acces-prog style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.08)', fontSize: 12.5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span data-acces-prog-stare style={{ flex: '1 1 220px', minWidth: 0, color: blocat ? '#FCD34D' : 'rgba(234,244,255,.6)' }}>
+                {blocat ? <>🕒 Datele de acces apar în link la <b style={{ color: '#fff' }}>{candText(deLa!)}</b> (peste {ramas(Date.parse(deLa!) - acumMs())}) — până atunci oaspetele vede rezervarea și cât mai are de așteptat</>
+                  : deLa ? <>🕒 Datele de acces sunt active din {candText(deLa)}</>
+                  : <>🕒 Datele de acces apar în link imediat după fișă</>}
+              </span>
+              <button type="button" className="rz-btn" data-acces-prog-btn onClick={() => setProg(v => !v)}>{prog ? 'Închide' : blocat ? 'Schimbă ora' : 'Programează ora…'}</button>
+              {deLa && <button type="button" className="rz-btn" data-acces-prog-sterge onClick={() => programeaza(null)}>{blocat ? 'Activează acum' : 'Scoate'}</button>}
+            </div>
+            {prog && (
+              <div data-acces-prog-panou style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {prezeturi(new Date(), s.checkin).map(p => (
+                  <button key={p.k} type="button" className="rz-btn" data-acces-prezet={p.k} onClick={() => programeaza(p.la)} title={candText(p.la)}>
+                    {p.text} <span style={{ opacity: .6, fontWeight: 500 }}>· {candText(p.la)}</span>
+                  </button>
+                ))}
+                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  <input type="datetime-local" data-acces-manual value={manual} onChange={e => setManual(e.target.value)} style={{ width: 'auto', padding: '6px 8px' }} />
+                  <button type="button" className="rz-btn" data-acces-manual-ok disabled={!manual} onClick={() => manual && programeaza(new Date(manual).toISOString())}>Setează</button>
+                </span>
+              </div>
+            )}
+            {err && <span data-acces-prog-eroare style={{ color: '#FCA5A5' }}>{err}</span>}
+          </div>
+        )
+      })()}
       {/* urgența: un link mic, gri, cu confirmare - nu un buton la vedere */}
       {!s.completata_la && (!s.dateAct || s.precompletata) && (
         <div style={{ fontSize: 11.5, color: 'rgba(234,244,255,.4)' }}>
