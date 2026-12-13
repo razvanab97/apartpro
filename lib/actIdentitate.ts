@@ -33,16 +33,21 @@ export function citesteMrz(linii: unknown): Mrz | null {
   const i1 = L.findIndex(l => /^P[A-Z<]/.test(l) && l.length >= 40)
   if (i1 >= 0 && L[i1 + 1]?.length >= 42) {
     const a = L[i1].padEnd(44, '<'), b = L[i1 + 1].padEnd(44, '<')
-    const nr = b.slice(0, 9), pers = b.slice(28, 42)
+    const nr = b.slice(0, 9), pers = b.slice(28, 42), nast = b.slice(13, 19)
+    // Update 384: verificare strictă - cifra numărului + a datei nașterii + cifra finală compusă (un MRZ „citit” de AI din
+    // imaginație trecea uneori o singură cifră de control, șansă 1 din 10)
+    const compus = /\d/.test(b[43]) && ok(b.slice(0, 10) + b.slice(13, 20) + b.slice(21, 43), b[43])
+    const sigur = L[i1 + 1].length >= 43 && compus && ok(nast, b[19])
     return { tip: 'pasaport', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(a.slice(5)),
-      numar: ok(nr, b[9]) ? nr.replace(/<+$/, '') : null,
-      nrPersonal: pers.replace(/</g, '') && (ok(pers, b[42]) || b[42] === '<') ? pers.replace(/<+$/, '') : null }
+      numar: sigur && ok(nr, b[9]) ? nr.replace(/<+$/, '') : null,
+      nrPersonal: sigur && pers.replace(/</g, '') && (ok(pers, b[42]) || b[42] === '<') ? pers.replace(/<+$/, '') : null, nastere: sigur ? nast : null }
   }
   // carte de identitate noua (TD1): IDROU<numar><c>… / data nasterii… / NUME<<PRENUME; CNP-ul (dacă e) în câmpurile opționale
   const t1 = L.findIndex(l => /^[IAC][A-Z<]/.test(l) && l.length >= 28 && l.length <= 32)
   if (t1 >= 0 && L[t1 + 2]) {
-    const a = L[t1].padEnd(30, '<'), b = L[t1 + 1].padEnd(30, '<'), nr = a.slice(5, 14)
-    const nast = b.slice(0, 6), nastOk = /^\d{6}$/.test(nast) && ok(nast, b[6])
+    const a = L[t1].padEnd(30, '<'), b = L[t1 + 1].padEnd(30, '<'), nr0 = a.slice(5, 14)
+    const compus = /\d/.test(b[29]) && ok(a.slice(5, 30) + b.slice(0, 7) + b.slice(8, 15) + b.slice(18, 29), b[29])
+    const nast = b.slice(0, 6), nastOk = compus && /^\d{6}$/.test(nast) && ok(nast, b[6]), nr = compus ? nr0 : '#########'
     const cnp = [...(a.slice(15) + '<' + b.slice(18, 29)).matchAll(/\d{13}/g)].map(m => m[0]).find(c => cnpValid(c) && (!nastOk || c.slice(1, 7) === nast)) || null
     return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(L[t1 + 2]), numar: ok(nr, a[14]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
   }
@@ -52,11 +57,12 @@ export function citesteMrz(linii: unknown): Mrz | null {
   const t2 = L.findIndex(l => /^I[DA<]/.test(l) && l.length >= 34)
   if (t2 >= 0 && L[t2 + 1]?.length >= 34) {
     const a = L[t2].padEnd(36, '<'), b = L[t2 + 1].padEnd(36, '<'), nr = b.slice(0, 9)
-    const nast = b.slice(13, 19), nastOk = /^\d{6}$/.test(nast) && ok(nast, b[19]), opt = b.slice(28, 35)
+    const compus = L[t2 + 1].length >= 35 && /\d/.test(b[35]) && ok(b.slice(0, 10) + b.slice(13, 20) + b.slice(21, 35), b[35])
+    const nast = b.slice(13, 19), nastOk = compus && /^\d{6}$/.test(nast) && ok(nast, b[19]), opt = b.slice(28, 35)
     let cnp: string | null = null
     if (nastOk && /^\d{7}$/.test(opt) && cnpValid(opt[0] + nast + opt.slice(1))) cnp = opt[0] + nast + opt.slice(1)
     // (fără căutarea „13 cifre la rând” de după poz. 20: acolo sunt expirarea + câmpul opțional, ar ieși un CNP fals)
-    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(a.slice(5)), numar: ok(nr, b[9]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
+    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(a.slice(5)), numar: compus && ok(nr, b[9]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
   }
   return null
 }
