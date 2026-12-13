@@ -100,7 +100,11 @@ export default function Layout({ children }: { children: ReactNode }) {
     // delay 10s la pornire — lasă dashboard-ul să se încarce primul
     const init = setTimeout(bgSync, 10000)
     const id = setInterval(bgSync, 60000)
-    return () => { clearTimeout(init); clearInterval(id) }
+    // Update 390: reamintirile cu oră (avans cu termen la o oră -> cu o oră înainte; „amintește-mi mâine la 17:00”): cât
+    // aplicația e deschisă pe un dispozitiv, la 4 minute; ruta trimite doar ce e scadent, o dată (lib/reamintiri)
+    const ream = () => { fetch('/api/reamintiri-acum', { cache: 'no-store' }).catch(() => {}) }
+    const initR = setTimeout(ream, 15000), idR = setInterval(ream, 240000)
+    return () => { clearTimeout(init); clearInterval(id); clearTimeout(initR); clearInterval(idR) }
   }, [])
 
   const bottomItems = navItems.filter(i => i.bottom)

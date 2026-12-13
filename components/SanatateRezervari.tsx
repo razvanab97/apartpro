@@ -1,4 +1,5 @@
 'use client'
+import { textTermen, ACUM_RO } from '@/lib/avansOra'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { laLei } from '@/lib/moneda'
@@ -43,6 +44,9 @@ export default function SanatateRezervari() {
     // avansul de primit (avans_cerut / avans_termen): citit separat, ca fără migrarea lor restul panoului să meargă la fel
     const { data: ex, error: eEx } = await supabase.from('rezervari').select('id,avans_cerut,avans_termen,culoare').neq('status_rezervare', 'anulata').gte('data_checkout', z).gt('avans_cerut', 0).limit(1000)
     if (!eEx) { const m = new Map((ex || []).map((x: any) => [x.id, x])); for (const r of toateR) { const x: any = m.get(r.id); if (x) Object.assign(r, { avans_cerut: x.avans_cerut, avans_termen: x.avans_termen, culoare: x.culoare }) } }
+    // Update 390: ora termenului (coloana avans_termen_ora) - separat, ca fără migrare restul să meargă la fel
+    const { data: ore, error: eOre } = await supabase.from('rezervari').select('id,avans_termen_ora').gte('data_checkout', z).gt('avans_cerut', 0).not('avans_termen_ora', 'is', null).limit(1000)
+    if (!eOre) { const m = new Map((ore || []).map((x: { id: string; avans_termen_ora: string | null }) => [x.id, x.avans_termen_ora])); for (const r of toateR) (r as RandSanatate & { avans_termen_ora?: string | null }).avans_termen_ora = m.get(r.id) || null }
     const { data: s } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_IGN).maybeSingle()
     try { const v = JSON.parse(s?.valoare || '[]'); setIgn(Array.isArray(v) ? v : []) } catch { setIgn([]) }
     setRows(toateR)
@@ -72,7 +76,7 @@ export default function SanatateRezervari() {
   const setIncasate = (f: (m: IncasateMem) => IncasateMem) => { MEM_INCASATE = f(MEM_INCASATE); setIncasateS(MEM_INCASATE) }
   const [lucrez, setLucrez] = useState<string | null>(null)
   const [partial, setPartial] = useState<{ id: string; suma: string } | null>(null)
-  const [nuPlatit, setNuPlatit] = useState<{ id: string; termen: string; anulez?: boolean } | null>(null)
+  const [nuPlatit, setNuPlatit] = useState<{ id: string; termen: string; ora?: string; anulez?: boolean } | null>(null)
   // o singură cale pentru toate acțiunile: citește rândul, calculează modificarea, ține minte ce era, scrie, anunță calendarul
   async function aplica(r: RandSanatate, calc: (v: any) => Record<string, any>, text: (v: any, p: Record<string, any>) => string) {
     if (lucrez) return
@@ -96,7 +100,10 @@ export default function SanatateRezervari() {
   const marcheazaIncasat = (r: RandSanatate) => aplica(r, v => patchPlata(v, (Number(v.valoare_bruta) || Number(v.suma_incasata) || 0) - (Number(v.avans) || 0), azi),
     (v, p) => textPlata((Number(v.valoare_bruta) || Number(v.suma_incasata) || 0) - (Number(v.avans) || 0))(v, p))
   const platesteSuma = (r: RandSanatate, suma: number) => aplica(r, v => patchPlata(v, suma, azi), textPlata(suma))
-  const mutaTermen = (r: RandSanatate, t: string) => aplica(r, () => ({ avans_termen: t }), () => `Termenul avansului mutat pe ${zz(t)}.${t.slice(0, 4)}`)
+  const mutaTermen = (r: RandSanatate, t: string, ora?: string) => aplica(r, () => ({ avans_termen: t, ...(ora !== undefined ? { avans_termen_ora: ora || null } : {}) }), () => `Termenul avansului mutat pe ${zz(t)}.${t.slice(0, 4)}${ora ? `, ${ora}` : ''}`)
+  // Update 390: ora termenului, pusă direct din listă (Asistentul amintește cu o oră înainte)
+  const puneOra = (r: RandSanatate, ora: string) => aplica(r, () => ({ avans_termen_ora: ora || null }), () => ora ? `Termen la ${ora} — Asistentul îți amintește cu o oră înainte` : 'Ora termenului scoasă')
+  const [oraEdit, setOraEdit] = useState<{ id: string; ora: string } | null>(null)
   const anuleazaRez = (r: RandSanatate) => aplica(r, () => ({ status_rezervare: 'anulata' }), () => 'Rezervare anulată (avansul nu a fost plătit) · locul din calendar s-a eliberat')
   async function anuleazaIncasat(id: string) {
     const x = incasate[id]; if (!x || lucrez) return
@@ -212,7 +219,19 @@ export default function SanatateRezervari() {
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {Number(x.r.avans) > 0 && <span style={{ fontSize: 11.5, color: C.sub }}>primit {bani(Number(x.r.avans), x.r.moneda)} · mai are</span>}
                   <b style={{ fontFamily: 'monospace', fontSize: 13.5 }}>{bani(x.lipsa, x.r.moneda)}</b>
-                  <span data-sanatate-avans-termen style={{ fontSize: 11, fontWeight: 600, color: x.stare === 'depasit' ? C.rosu : C.galben }}>{x.stare === 'depasit' ? `termen depășit (${zz(x.termen)})` : x.stare === 'azi' ? 'termen azi' : 'termen mâine'}</span>
+                  {(() => { const ora = (x.r as RandSanatate & { avans_termen_ora?: string | null }).avans_termen_ora || null, t = textTermen(x.termen, ora, azi, ACUM_RO().ora)
+                    return oraEdit?.id === x.r.id ? (
+                      <span data-sanatate-ora-zona style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        <input data-sanatate-avans-ora type="time" autoFocus value={oraEdit.ora} onChange={e => setOraEdit({ id: x.r.id, ora: e.target.value })} style={{ ...inp, width: 100 }} />
+                        <button type="button" data-sanatate-ora-salveaza disabled={!!lucrez} onClick={() => { void puneOra(x.r, oraEdit.ora); setOraEdit(null) }} style={btn(C.galben)}>OK</button>
+                        <button type="button" onClick={() => setOraEdit(null)} style={{ background: 'none', border: 0, padding: 0, color: C.sub, fontSize: 11.5, textDecoration: 'underline', cursor: 'pointer' }}>renunță</button>
+                      </span>
+                    ) : (
+                      <button type="button" data-sanatate-avans-termen onClick={() => setOraEdit({ id: x.r.id, ora: ora || '' })} title={ora ? 'Schimbă ora termenului' : 'Pune ora termenului — Asistentul îți amintește cu o oră înainte'}
+                        style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', fontSize: 11, fontWeight: 600, color: t.stare === 'depasit' ? C.rosu : C.galben, textDecoration: 'underline dotted', textUnderlineOffset: 3 }}>
+                        {t.text}{!ora && x.stare !== 'depasit' ? ' · 🕒 ora' : ''}
+                      </button>
+                    ) })()}
                   {nuPlatit?.id !== x.r.id && <>
                     <button type="button" data-sanatate-avans-primit={x.r.id} disabled={!!lucrez} onClick={() => void platesteSuma(x.r, x.lipsa)} title="Avansul a intrat - se trece în rezervare (Avans încasat), restul rămâne de plată" style={{ ...btn(C.verde), opacity: lucrez && lucrez !== x.r.id ? 0.5 : 1 }}>{lucrez === x.r.id ? '…' : '✓ Primit'}</button>
                     {zonaPartial(x.r, x.lipsa)}
@@ -224,7 +243,8 @@ export default function SanatateRezervari() {
                     {!nuPlatit.anulez ? <>
                       <span style={{ color: C.sub }}>Mută termenul pe</span>
                       <input data-sanatate-termen-nou type="date" min={azi} value={nuPlatit.termen} onChange={e => setNuPlatit({ ...nuPlatit, termen: e.target.value })} style={{ ...inp, width: 140 }} />
-                      <button type="button" data-sanatate-muta-termen disabled={!!lucrez || !nuPlatit.termen} onClick={() => void mutaTermen(x.r, nuPlatit.termen)} style={{ ...btn(C.galben), opacity: nuPlatit.termen ? 1 : 0.5 }}>Mută</button>
+                      <input data-sanatate-termen-nou-ora type="time" value={nuPlatit.ora || ''} onChange={e => setNuPlatit({ ...nuPlatit, ora: e.target.value })} title="Ora (opțional)" style={{ ...inp, width: 100 }} />
+                      <button type="button" data-sanatate-muta-termen disabled={!!lucrez || !nuPlatit.termen} onClick={() => void mutaTermen(x.r, nuPlatit.termen, nuPlatit.ora || '')} style={{ ...btn(C.galben), opacity: nuPlatit.termen ? 1 : 0.5 }}>Mută</button>
                       <span style={{ color: C.sub }}>sau</span>
                       <button type="button" data-sanatate-anuleaza-rez onClick={() => setNuPlatit({ ...nuPlatit, anulez: true })} style={btn(C.rosu)}>Anulează rezervarea…</button>
                     </> : <>

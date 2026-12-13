@@ -89,6 +89,8 @@ export function payloadRezervare(editing: any, apartamente: Apartament[]) {
     const ac = Math.round((Number(editing.avans_cerut) || 0) * 100) / 100
     Object.assign(payload, { avans_cerut: ac > 0 ? ac : null, avans_termen: ac > 0 ? (editing.avans_termen || null) : null })
   }
+  // Update 390: ora termenului avansului (coloana avans_termen_ora) - doar dacă e în rând / pusă; fără migrare, scrieRezervare o scoate
+  if ('avans_termen_ora' in editing) payload.avans_termen_ora = Number(editing.avans_cerut) > 0 && editing.avans_termen && HH.test(String(editing.avans_termen_ora || '').slice(0, 5)) ? String(editing.avans_termen_ora).slice(0, 5) : null
   // culoarea din calendar (coloana culoare): trimisa doar daca e pusa, ca fara migrare sa nu blocheze; si pe Airbnb / Booking (jumatate de bara)
   if ('culoare' in editing) payload.culoare = (editing.culoare === 'rosu' || editing.culoare === 'galben' ? editing.culoare : null)
   // rezervare Airbnb noua -> „De facturat”
@@ -119,7 +121,9 @@ export async function scrieRezervare(payload: any, id: string | null, sursa: str
     const q = id ? supabase.from('rezervari').update(p).setHeader('x-sursa', sursa).eq('id', id) : supabase.from('rezervari').insert(p).setHeader('x-sursa', sursa)
     return (select ? (q as any).select(select).single() : q) as Promise<{ data: any; error: any }>
   }
-  const r = await run(payload)
+  let r = await run(payload)
+  // Update 390: fără migrarea pentru ora termenului avansului, rezervarea se salvează fără ea (ca înainte)
+  if (r.error && /avans_termen_ora/i.test(r.error.message || '') && 'avans_termen_ora' in payload) { payload = { ...payload }; delete payload.avans_termen_ora; r = await run(payload) }
   if (!r.error || !/ora_check(in|out)/i.test(r.error.message || '')) return r
   const p2 = { ...payload }; const de = p2.ora_checkin, pana = p2.ora_checkout
   delete p2.ora_checkin; delete p2.ora_checkout

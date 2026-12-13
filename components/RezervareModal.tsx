@@ -15,6 +15,7 @@ import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT
 import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
 import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, eCopiere, type Vizite } from '@/lib/fisaVizite'
 import IdentitateOaspete from '@/components/IdentitateOaspete'
+import { textTermen, ACUM_RO } from '@/lib/avansOra'
 import { clientDinFisa } from '@/lib/fisaFactura'
 import WhatsappRezervare from '@/components/WhatsappRezervare'
 import { CULOARE_OPTIUNI, CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
@@ -923,15 +924,17 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 <div className="rz-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', marginTop: 10 }}>
                   <div data-avans-cerut><Label>Avans de încasat</Label><Money value={editing.avans_cerut ?? ''} suffix={moneda} onChange={v => set({ avans_cerut: v, ...(Number(v) > 0 ? {} : { avans_termen: null }) })} /></div>
                   <div><Label>Până la data</Label><input data-avans-termen type="date" value={editing.avans_termen || ''} onChange={e => set({ avans_termen: e.target.value || null })} /></div>
+                  {/* Update 390 (cerut direct: „să putem pune și ora, și asistentul AI să ne dea reminder cu o oră înainte”) */}
+                  <div><Label>Ora (opțional)</Label><input data-avans-termen-ora type="time" disabled={!editing.avans_termen} value={editing.avans_termen_ora || ''} onChange={e => set({ avans_termen_ora: e.target.value || null })} title="Cu oră: Asistentul îți amintește cu o oră înainte" /></div>
                 </div>
                 {Number(editing.avans_cerut) > 0 && (() => {
                   const lipsa = Math.round((Number(editing.avans_cerut) - (Number(editing.avans) || 0)) * 100) / 100
                   const termen = editing.avans_termen as string | null, azi = aziRo()
-                  const depasit = !!termen && termen < azi, astazi = termen === azi
+                  const depasit = !!termen && termen < azi
                   return <div data-avans-cerut-stare data-depasit={depasit ? '1' : undefined} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 8, fontSize: 12.5 }}>
                     <span style={{ color: C.faint }}>{lipsa > 0 ? 'Avans de primit' : 'Avans cerut'}</span>
                     <b style={{ color: lipsa <= 0 ? C.green : depasit ? C.red : C.amber, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                      {lipsa <= 0 ? '✓ primit' : `${fmt(lipsa)} ${moneda}${termen ? (depasit ? ` · termen depășit (${fmtZi(termen)})` : astazi ? ' · termen azi' : ` până la ${fmtZi(termen)}`) : ' · fără termen'}`}
+                      {lipsa <= 0 ? '✓ primit' : `${fmt(lipsa)} ${moneda}${termen ? ` · ${textTermen(termen, editing.avans_termen_ora, azi, ACUM_RO().ora).text}` : ' · fără termen'}`}
                     </b>
                   </div>
                 })()}
