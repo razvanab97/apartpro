@@ -20,6 +20,8 @@ export type ActVerificat = {
 const t = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim()
 const cifre = (v: unknown) => String(v ?? '').replace(/\D/g, '')
 // valoarea care apare cel mai des (după forma normalizată); la egalitate, ultima citire (poza întoarsă drept / clarificată)
+// citiri diferite și fără majoritate (nicio valoare în 2 citiri) = nesigur: câmpul rămâne gol, nu se alege una la întâmplare
+const sigur = (m: { v: string; voturi: number; diferite: string[] }) => m.diferite.length && m.voturi < 2 ? '' : m.v
 function majoritar(vals: string[], norm: (s: string) => string = faraDiacritice): { v: string; voturi: number; diferite: string[] } {
   const ne = vals.map(t).filter(Boolean)
   if (!ne.length) return { v: '', voturi: 0, diferite: [] }
@@ -94,8 +96,8 @@ export function combinaCitiri(citiri: CitireBruta[]): ActVerificat {
   if (!numar) {
     const s = majoritar(c.map(x => t(x.serie).toUpperCase().replace(/[^A-Z]/g, '')).filter(x => !pas && x.length === 2), x => x)
     const n = majoritar(c.map(x => t(x.numar).toUpperCase().replace(/\s/g, '')).filter(Boolean), x => x)
-    serie = pas ? '' : s.v; numar = n.v; vNr = n.voturi >= 2 ? 'dublu' : n.v ? 'o_data' : ''
-    if (n.diferite.length || s.diferite.length) av.push(`Seria / numărul actului s-au citit diferit (${[...s.diferite, ...n.diferite].join(' / ')}) — verifică pe act`)
+    serie = pas ? '' : sigur(s); numar = sigur(n); vNr = numar && n.voturi >= 2 ? 'dublu' : numar ? 'o_data' : ''
+    if (n.diferite.length || s.diferite.length) av.push(`Seria / numărul actului s-au citit diferit (${[...s.diferite, ...n.diferite].join(' / ')})${!numar || (!pas && !serie) ? ' — le-am lăsat goale' : ''}; verifică pe act`)
   }
 
   // 4) numele: de pe față (cu diacritice), confirmat cu MRZ
@@ -107,8 +109,8 @@ export function combinaCitiri(citiri: CitireBruta[]): ActVerificat {
     nume = r.nume; vNume = 'mrz'
     if (!r.potrivit && nf.v) av.push(`Numele de pe față („${nf.v}”) diferă de zona de jos a actului — am folosit-o pe cea de jos (fără diacritice); verifică`)
   } else if (nf.v) {
-    nume = majuscule(nf.v); vNume = nf.voturi >= 2 ? 'dublu' : 'o_data'
-    if (nf.diferite.length) av.push(`Numele s-a citit diferit (${nf.diferite.join(' / ')}) — verifică pe act`)
+    nume = majuscule(sigur(nf)); vNume = nume ? (nf.voturi >= 2 ? 'dublu' : 'o_data') : ''
+    if (nf.diferite.length) av.push(`Numele s-a citit diferit (${nf.diferite.join(' / ')})${nume ? '' : ' — l-am lăsat gol'}; verifică pe act`)
   }
 
   // 5) țara
@@ -132,9 +134,9 @@ export function combinaCitiri(citiri: CitireBruta[]): ActVerificat {
     const str = majoritar(strCand.length ? strCand : [stradaDinText(dom.v)].filter(Boolean))
     if (c.some(x => t(x.localitate)) && !locCand.length && dom.v) av.push(`Localitatea citită nu apare în domiciliul de pe act („${dom.v}”) — ${loc.v ? `am luat-o din text: ${loc.v}` : 'verifică'}`)
     if (c.some(x => t(x.strada)) && !strCand.length && dom.v) av.push(`Adresa citită nu apare în domiciliul de pe act („${dom.v}”) — ${str.v ? `am luat-o din text: ${str.v}` : 'verifică'}`)
-    localitate = loc.v; strada = str.v
-    if (loc.diferite.length) av.push(`Localitatea s-a citit diferit (${loc.diferite.join(' / ')}) — verifică`)
-    if (str.diferite.length) av.push(`Adresa s-a citit diferit (${str.diferite.join(' / ')}) — verifică`)
+    localitate = sigur(loc); strada = sigur(str)
+    if (loc.diferite.length) av.push(`Localitatea s-a citit diferit (${loc.diferite.join(' / ')})${localitate ? '' : ' — am lăsat-o goală'}; verifică`)
+    if (str.diferite.length) av.push(`Adresa s-a citit diferit (${str.diferite.join(' / ')})${strada ? '' : ' — am lăsat-o goală'}; verifică`)
     if (!localitate) necitite.push('localitatea')
     if (!strada) necitite.push('adresa (strada / nr.)')
     if (localitate && strada && str.voturi < 2 && c.length > 1) av.push('Adresa s-a putut citi o singură dată — verifică-o pe act')

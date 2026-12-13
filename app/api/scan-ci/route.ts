@@ -8,9 +8,10 @@ export const maxDuration = 60
 
 export async function POST(req: NextRequest) {
   try {
-    const { base64Data } = await req.json()
+    const { base64Data, depanare } = await req.json()
     if (!base64Data) return NextResponse.json({ success: false, error: 'No image' }, { status: 400 })
-    const a = await citesteAct(String(base64Data))
+    // depanare: ce a văzut fiecare pas (doar despre poza trimisă în aceeași cerere) - pentru probe
+    const a = await citesteAct(String(base64Data), { depanare: depanare === true })
     if (a.eroare) return NextResponse.json({ success: false, error: a.eroare })
     if (!a.este_act) return NextResponse.json({ success: false, error: 'Poza nu pare un act de identitate' })
     return NextResponse.json({
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
       // „verificat” = trece cifra de control (și, când există, zona MRZ) - un CNP nesigur nu se mai trimite deloc
       cnp_verificat: !!a.cnp, serie: a.serie, numar: a.numar, numar_verificat: a.verificat.numar === 'mrz',
       tara: a.tara, judet: a.judet, localitate: a.localitate, strada: a.strada, data_nasterii: a.data_nasterii,
-      telefon: '', verificat: a.verificat, avertismente: a.avertismente, necitite: a.necitite, citiri: a.citiri,
+      telefon: '', verificat: a.verificat, avertismente: a.avertismente, necitite: a.necitite, citiri: a.citiri, ...(a.depanare ? { depanare: a.depanare } : {}),
     })
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: 200 })
