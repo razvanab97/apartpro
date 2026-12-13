@@ -226,6 +226,8 @@ export default function CalendarPage() {
   const [ciAct, setCiAct] = useState<any>(null)   // Update 371: tot ce s-a citit de pe act -> fișa de cazare precompletată
   const [scanningCI, setScanningCI] = useState(false)
   const [ciScanError, setCiScanError] = useState<string|null>(null)
+  // Update 383: ce trebuie verificat pe act după citire (CNP citit diferit, adresă nesigură, câmpuri necitite)
+  const [ciAvert, setCiAvert] = useState<string[]>([])
   const ciRef = useRef<HTMLInputElement>(null)
 
   const today     = new Date().toISOString().split('T')[0]
@@ -365,7 +367,7 @@ export default function CalendarPage() {
 
   function prevMonth(){ if(month===0){setMonth(11);setYear(y=>y-1)}else setMonth(m=>m-1); clearSel() }
   function nextMonth(){ if(month===11){setMonth(0);setYear(y=>y+1)}else setMonth(m=>m+1); clearSel() }
-  function clearSel(){ setDragStart(null);setDragEnd(null);setIsDragging(false);setPanel(null);setPanelDay(null);setSelectedDay(null);setCiPreview(null);setCiAct(null);setSaveError(null) }
+  function clearSel(){ setDragStart(null);setDragEnd(null);setIsDragging(false);setPanel(null);setPanelDay(null);setSelectedDay(null);setCiPreview(null);setCiAct(null);setCiAvert([]);setSaveError(null) }
 
   const isCurrentMonth  = month===todayMon && year===todayYear
   const occupiedToday   = isCurrentMonth ? apts.filter(a=>getRez(a.id,todayDay)).length : 0
@@ -549,7 +551,7 @@ export default function CalendarPage() {
   // Preview + scanare AI a buletinului (nume + CNP), completeaza formularul automat
   async function scanCI(file: File) {
     setCiPreview(URL.createObjectURL(file))
-    setCiScanError(null)
+    setCiScanError(null); setCiAvert([])
     setScanningCI(true)
     try {
       const base64Data = await fileToBase64(file)
@@ -562,8 +564,9 @@ export default function CalendarPage() {
       if (data.success && (data.nume || data.cnp)) {
         setNewRez(prev => ({ ...prev, nume: prev.nume || data.nume || prev.nume, cnp: data.cnp || prev.cnp }))
         setCiAct({ tip_act: data.tip_act, nume: data.nume, cnp: data.cnp_verificat ? data.cnp : '', serie: data.serie, numar: data.numar, tara: data.tara, judet: data.judet, localitate: data.localitate, strada: data.strada })
+        setCiAvert([...(Array.isArray(data.necitite) && data.necitite.length ? [`Necitit de pe act: ${data.necitite.join(', ')} — completează de mână`] : []), ...(Array.isArray(data.avertismente) ? data.avertismente : [])])
       } else {
-        setCiScanError('Nu am putut citi datele din poză — completează manual')
+        setCiScanError(data.error && /act de identitate/.test(data.error) ? data.error : 'Nu am putut citi datele din poză — completează manual')
       }
     } catch {
       setCiScanError('Eroare la scanare — completează manual')
@@ -1323,7 +1326,7 @@ export default function CalendarPage() {
                             <Loader size={14} style={{ animation:'spin 1s linear infinite' }}/>Se scanează...
                           </div>
                         )}
-                        <button onClick={()=>{setCiPreview(null);setCiScanError(null);setCiAct(null)}} style={{ position:'absolute',top:4,right:4,background:'rgba(0,0,0,0.6)',border:'none',borderRadius:4,color:'#fff',cursor:'pointer',padding:'2px 6px',fontSize:10 }}>✕</button>
+                        <button onClick={()=>{setCiPreview(null);setCiScanError(null);setCiAct(null);setCiAvert([])}} style={{ position:'absolute',top:4,right:4,background:'rgba(0,0,0,0.6)',border:'none',borderRadius:4,color:'#fff',cursor:'pointer',padding:'2px 6px',fontSize:10 }}>✕</button>
                       </div>
                     : <button onClick={()=>ciRef.current?.click()}
                         style={{ width:'100%',padding:'9px',borderRadius:8,border:'1px dashed rgba(124,58,237,0.3)',background:'rgba(124,58,237,0.05)',color:'rgba(167,139,250,0.6)',fontSize:12,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:7 }}>
@@ -1332,6 +1335,7 @@ export default function CalendarPage() {
                   }
                   {ciScanError && <div style={{ fontSize:11,color:'#F87171',marginTop:5 }}>{ciScanError}</div>}
                   {!scanningCI && !ciScanError && newRez.cnp && ciPreview && <div style={{ fontSize:11,color:'#4ADE80',marginTop:5 }}>✓ Date citite din poză — verifică mai jos</div>}
+                  {!scanningCI && ciAvert.length > 0 && <div data-ci-avert style={{ fontSize:11,color:'#FCD34D',marginTop:5,display:'flex',flexDirection:'column',gap:2 }}>{ciAvert.map((a,i)=><span key={i}>⚠ {a}</span>)}</div>}
                 </div>
 
                 {/* Cauta client existent */}

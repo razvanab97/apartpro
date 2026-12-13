@@ -10,6 +10,7 @@ import { POST as scanCi } from '@/app/api/scan-ci/route'
 // citirea AI pentru oricine.
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60   // scanarea actului (lib/citireAct): 2-3 citiri AI
 const fara = { 'Cache-Control': 'no-store' }
 const incercari = new Map<string, number[]>()
 function prea(token: string) {   // anti-abuz: 12 cereri / 10 min pe link

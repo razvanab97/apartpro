@@ -48,11 +48,12 @@ export const textGhid = (url: string, deLa?: string | null) =>
 // Fișa de cazare (cerut direct: „pe fiecare rezervare să vină în logica scrisă mai sus” + „regulile la toate locațiile”):
 // oaspetele completează fișa în linkul personal, apoi vede datele de acces. Codurile NU mai pleacă direct în WhatsApp
 // decât la rezervările directe care au deja datele din buletin (ele sar peste fișă).
-export const textFisa = (url: string, cuGhid: boolean, deLa?: string | null) =>
-  `📝 *Fișa de cazare (check-in online):* conform legii, vă rugăm să completați fișa de cazare în linkul de mai jos — durează un minut.${cuGhid ? (deLa ? ` Detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei) devin vizibile în același link de la *${candText(deLa)}*.` : ' Imediat după, vedeți toate detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei).') : ''}\n👉 ${url}`
+// scurta (Update 383): avem deja datele din act -> oaspetele doar verifică, confirmă și alege scopul
+export const textFisa = (url: string, cuGhid: boolean, deLa?: string | null, scurta?: boolean) =>
+  `📝 *Fișa de cazare (check-in online):* ${scurta ? 'datele dumneavoastră sunt deja completate — vă rugăm doar să le verificați, să confirmați și să alegeți scopul șederii în linkul de mai jos (câteva secunde).' : 'conform legii, vă rugăm să completați fișa de cazare în linkul de mai jos — durează un minut.'}${cuGhid ? (deLa ? ` Detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei) devin vizibile în același link de la *${candText(deLa)}*.` : ' Imediat după, vedeți toate detaliile de acces (adresa, intrarea, codul de acces, Wi-Fi-ul și regulile casei).') : ''}\n👉 ${url}`
 
 // acces_de_la (Update 380): ora programată a datelor de acces; cât e în viitor, codurile nu pleacă direct în mesaj
-type RezMsg = { id?: string; canal?: string | null; observatii?: string | null; acces_de_la?: string | null } | null | undefined
+type RezMsg = { id?: string; canal?: string | null; observatii?: string | null; acces_de_la?: string | null; fisa_scurta?: boolean } | null | undefined
 const oraProg = (rez: RezMsg) => accesBlocat(rez?.acces_de_la) ? rez!.acces_de_la! : null
 
 function insereaza(msg: string, ...bucati: string[]): string {
@@ -71,7 +72,7 @@ export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null
     const url = linkFisa(rez.id)
     if (msg.includes(url)) return msg
     const deLa = oraProg(rez)
-    if (!areDateAct(rez)) return insereaza(msg, textFisa(url, areGhid, deLa))
+    if (!areDateAct(rez)) return insereaza(msg, textFisa(url, areGhid, deLa, !!rez.fisa_scurta))
     if (!areGhid) return msg
     const info = cuGhid!.get(apt!.id!)
     return insereaza(msg, ...(cuDate && !deLa && info?.date && !msg.includes(info.date) ? [info.date] : []), textGhid(url, deLa))
@@ -87,5 +88,5 @@ export function cuLinkGhid(msg: string, apt: { id?: string; nota?: string | null
 export function cuLinkFisa(msg: string, rez: RezMsg, areGhid: boolean): string {
   if (!rez?.id || areDateAct(rez)) return msg
   const url = linkFisa(rez.id)
-  return msg.includes(url) ? msg : insereaza(msg, textFisa(url, areGhid, oraProg(rez)))
+  return msg.includes(url) ? msg : insereaza(msg, textFisa(url, areGhid, oraProg(rez), !!rez.fisa_scurta))
 }

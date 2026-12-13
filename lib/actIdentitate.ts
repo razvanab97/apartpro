@@ -21,7 +21,8 @@ const curata = (l: string) => String(l || '').toUpperCase().replace(/[«‹]/g, 
 const nume = (s: string) => s.replace(/<+$/, '').split('<').filter(Boolean).join(' ')
 export const majuscule = (s: string) => String(s || '').toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).trim()
 
-export type Mrz = { tip: 'pasaport' | 'buletin'; numar: string | null; tara: string; prenume: string; numeFamilie: string; nrPersonal: string | null }
+// nastere = AAMMZZ (verificat cu cifra lui de control), null dacă nu se verifică
+export type Mrz = { tip: 'pasaport' | 'buletin'; numar: string | null; tara: string; prenume: string; numeFamilie: string; nrPersonal: string | null; nastere?: string | null }
 
 // TD3 = pasaport (2 x 44), TD1 = carte de identitate noua (3 x 30), TD2 = buletin vechi (2 x 36)
 export function citesteMrz(linii: unknown): Mrz | null {
@@ -37,18 +38,42 @@ export function citesteMrz(linii: unknown): Mrz | null {
       numar: ok(nr, b[9]) ? nr.replace(/<+$/, '') : null,
       nrPersonal: pers.replace(/</g, '') && (ok(pers, b[42]) || b[42] === '<') ? pers.replace(/<+$/, '') : null }
   }
-  // carte de identitate noua (TD1): IDROU<numar><c>… / data nasterii… / NUME<<PRENUME
+  // carte de identitate noua (TD1): IDROU<numar><c>… / data nasterii… / NUME<<PRENUME; CNP-ul (dacă e) în câmpurile opționale
   const t1 = L.findIndex(l => /^[IAC][A-Z<]/.test(l) && l.length >= 28 && l.length <= 32)
   if (t1 >= 0 && L[t1 + 2]) {
-    const a = L[t1].padEnd(30, '<'), nr = a.slice(5, 14)
-    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(L[t1 + 2]), numar: ok(nr, a[14]) ? nr.replace(/<+$/, '') : null, nrPersonal: null }
+    const a = L[t1].padEnd(30, '<'), b = L[t1 + 1].padEnd(30, '<'), nr = a.slice(5, 14)
+    const nast = b.slice(0, 6), nastOk = /^\d{6}$/.test(nast) && ok(nast, b[6])
+    const cnp = [...(a.slice(15) + '<' + b.slice(18, 29)).matchAll(/\d{13}/g)].map(m => m[0]).find(c => cnpValid(c) && (!nastOk || c.slice(1, 7) === nast)) || null
+    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(L[t1 + 2]), numar: ok(nr, a[14]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
   }
-  // buletin vechi romanesc (TD2): IDROUNUME<<PRENUME / XZ123456<4ROU…<CNP-ul in campul optional
+  // buletin romanesc (TD2, 2 x 36): IDROUNUME<<PRENUME / XZ123456<4ROU8911159M2811154 1234567 4
+  // Update 383: la buletinul românesc CNP-ul NU e întreg în MRZ - câmpul opțional (poz. 28-34) = prima cifră a CNP-ului +
+  // ultimele 6; la mijloc vine data nașterii (poz. 13-18, cu cifra ei de control). CNP = opt[0] + nașterea + opt[1..6].
   const t2 = L.findIndex(l => /^I[DA<]/.test(l) && l.length >= 34)
   if (t2 >= 0 && L[t2 + 1]?.length >= 34) {
     const a = L[t2].padEnd(36, '<'), b = L[t2 + 1].padEnd(36, '<'), nr = b.slice(0, 9)
-    const cnp = /\d{13}/.exec(b.slice(20))?.[0] || null
-    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(a.slice(5)), numar: ok(nr, b[9]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp }
+    const nast = b.slice(13, 19), nastOk = /^\d{6}$/.test(nast) && ok(nast, b[19]), opt = b.slice(28, 35)
+    let cnp: string | null = null
+    if (nastOk && /^\d{7}$/.test(opt) && cnpValid(opt[0] + nast + opt.slice(1))) cnp = opt[0] + nast + opt.slice(1)
+    // (fără căutarea „13 cifre la rând” de după poz. 20: acolo sunt expirarea + câmpul opțional, ar ieși un CNP fals)
+    return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(a.slice(5)), numar: ok(nr, b[9]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
   }
   return null
+}
+
+// ── Update 383: județul de pe act din prescurtare (raportat direct: buletin „Jud.IS” citit ca „Suceava”) ──
+export const JUDETE_COD: Record<string, string> = { AB: 'Alba', AR: 'Arad', AG: 'Argeș', BC: 'Bacău', BH: 'Bihor', BN: 'Bistrița-Năsăud', BT: 'Botoșani', BV: 'Brașov',
+  BR: 'Brăila', BZ: 'Buzău', CS: 'Caraș-Severin', CL: 'Călărași', CJ: 'Cluj', CT: 'Constanța', CV: 'Covasna', DB: 'Dâmbovița', DJ: 'Dolj', GL: 'Galați', GR: 'Giurgiu',
+  GJ: 'Gorj', HR: 'Harghita', HD: 'Hunedoara', IL: 'Ialomița', IS: 'Iași', IF: 'Ilfov', MM: 'Maramureș', MH: 'Mehedinți', MS: 'Mureș', NT: 'Neamț', OT: 'Olt',
+  PH: 'Prahova', SM: 'Satu Mare', SJ: 'Sălaj', SB: 'Sibiu', SV: 'Suceava', TR: 'Teleorman', TM: 'Timiș', TL: 'Tulcea', VS: 'Vaslui', VL: 'Vâlcea', VN: 'Vrancea', B: 'București' }
+export const faraDiacritice = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+// „Jud.IS Sat.Mădârjești …” -> Iași; „Mun.București Sec.3” -> București; „jud. Iași” -> Iași; altfel ''
+export function judetDinText(t: string): string {
+  const s = String(t || '')
+  const cod = /\bJud(?:e[tț]ul)?\.?\s*([A-Z]{1,2})\b(?![a-zăâîșț])/.exec(s)?.[1]
+  if (cod && JUDETE_COD[cod]) return JUDETE_COD[cod]
+  if (/\b(Mun\.?|Municipiul)\s*Bucure[sș]ti|\bSec(?:t(?:or|\.))?\.?\s*\d/i.test(s)) return 'București'
+  const nume = /\bjud(?:e[tț]ul)?\.?\s*([A-ZĂÂÎȘȚa-zăâîșț][a-zăâîșț-]+(?:\s[A-ZĂÂÎȘȚ][a-zăâîșț]+)?)/i.exec(s)?.[1]
+  if (nume) { const g = Object.values(JUDETE_COD).find(j => faraDiacritice(j) === faraDiacritice(nume)); if (g) return g }
+  return ''
 }

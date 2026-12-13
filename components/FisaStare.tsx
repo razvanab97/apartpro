@@ -1,6 +1,6 @@
 'use client'
 import { Fragment, useEffect, useState } from 'react'
-import { linkFisa } from '@/lib/fisaCazare'
+import { linkFisa, valideazaFisa, type Fisa } from '@/lib/fisaCazare'
 import { prezeturi, candText, ramas, accesBlocat, acumMs } from '@/lib/accesProgramat'
 
 // Fișa de cazare în apartpro (fila WhatsApp a rezervării): completată / necompletată, linkul personal și butonul de
@@ -10,9 +10,12 @@ import { prezeturi, candText, ramas, accesBlocat, acumMs } from '@/lib/accesProg
 type Stare = { acces_de_la?: string | null; checkin?: string | null; oprit?: boolean; valabil?: boolean; dateAct?: boolean; precompletata?: boolean; completata_la?: string | null; date?: any; fara_fisa?: boolean; fara_fisa_la?: string | null }
 const ora = (s?: string | null) => s ? new Date(s).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }) : ''
 const SCOP: Record<string, string> = { turism: 'Turism', afaceri: 'Afaceri', altul: 'Altul' }
+const CAMP: Record<string, string> = { nume: 'numele', prenume: 'prenumele', cnp: 'CNP-ul', tara_domiciliu: 'țara', localitate: 'localitatea', adresa: 'adresa' }
+const lipsaFisa = (d: Fisa) => Object.keys(valideazaFisa({ ...d, acord: true, scop: d.scop || 'turism' })).map(k => CAMP[k] || k)
 
 // areGhid: locația are ghid de check-in (doar acolo există date de acces în link de programat); onAcces: ora de activare -> mesajele
-export default function FisaStare({ rezId, activ, areGhid, onAcces }: { rezId?: string; activ: boolean; areGhid?: boolean; onAcces?: (la: string | null) => void }) {
+// onScurta (Update 383): datele din act sunt complete -> oaspetele primește fișa scurtă (mesajele spun „doar verificați și confirmați”)
+export default function FisaStare({ rezId, activ, areGhid, onAcces, onScurta }: { rezId?: string; activ: boolean; areGhid?: boolean; onAcces?: (la: string | null) => void; onScurta?: (da: boolean) => void }) {
   const [s, setS] = useState<Stare | null>(null)
   const [vezi, setVezi] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -23,6 +26,7 @@ export default function FisaStare({ rezId, activ, areGhid, onAcces }: { rezId?: 
   const [, setTic] = useState(0)                // „peste … ” se actualizează
   useEffect(() => { if (!s?.acces_de_la) return; const id = setInterval(() => setTic(x => x + 1), 30_000); return () => clearInterval(id) }, [s?.acces_de_la])
   useEffect(() => { onAcces?.(s?.acces_de_la || null) }, [s?.acces_de_la])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onScurta?.(!!s?.precompletata && !s?.completata_la) }, [s?.precompletata, s?.completata_la])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const incarca = () => { if (rezId) fetch(`/api/fisa-admin/${rezId}`, { cache: 'no-store' }).then(r => r.json()).then(d => d?.ok && setS(d)).catch(() => {}) }
   useEffect(() => { if (activ && rezId) incarca() }, [activ, rezId])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -44,7 +48,9 @@ export default function FisaStare({ rezId, activ, areGhid, onAcces }: { rezId?: 
   }
   const link = linkFisa(rezId), d = s.date || {}
   const [icon, titlu, sub, culoare] = s.completata_la ? ['✅', 'Fișă de cazare completată', ora(s.completata_la), '#4ADE80']
-    : s.precompletata ? ['🪪', 'Fișă scurtă — datele din buletin sunt salvate', 'oaspetele confirmă doar scopul (și ce mai are nevoie), apoi vede datele de acces', '#7BC8FF']
+    : s.precompletata ? ['🪪', 'Fișă scurtă — datele din buletin sunt salvate', 'oaspetele doar verifică, confirmă și alege scopul șederii, apoi vede datele de acces', '#7BC8FF']
+    // Update 383: date din act salvate, dar incomplete -> oaspetele ar completa fișa întreagă; spunem ce lipsește
+    : d.precompletata ? ['🪪', 'Date din buletin incomplete — oaspetele primește fișa întreagă', `lipsește: ${lipsaFisa(d).join(', ') || '—'} · completează în fila Rezervare → Date de identificare și primește fișa scurtă`, '#FCD34D']
     : s.dateAct ? ['🪪', 'Fără fișă — avem datele din buletin', 'rezervare directă: oaspetele vede direct datele de acces', '#7BC8FF']
     : s.fara_fisa ? ['🔓', 'Acces fără fișă (urgență)', ora(s.fara_fisa_la), '#FCD34D']
     : ['⏳', 'Fișa de cazare necompletată', 'oaspetele vede datele de acces după ce o completează', '#FCA5A5']

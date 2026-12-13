@@ -23,7 +23,8 @@ import { verificaPeriodic } from '@/lib/verificarePeriodica'
 
 type Card = Record<string, any> & { stare?: 'asteapta' | 'gata' | 'renuntat' | 'eroare' | 'anulat'; info?: string; jurnalId?: string }
 type FacturaAtasata = { nume_fisier: string; fisier_url: string | null; extras?: any; apt_sugerat?: string | null; apt_sugerat_nume?: string | null; conflict?: string | null; eroare?: string }
-type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; nota?: boolean; ts: number; imagini?: string[]; facturi?: FacturaAtasata[] }  // imagini = miniaturi
+// acte (Update 383) = buletinele / pașapoartele citite și verificate de sistem în răspunsul acesta - rămân în istoric
+type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; nota?: boolean; ts: number; imagini?: string[]; facturi?: FacturaAtasata[]; acte?: string[] }  // imagini = miniaturi
 type Mod = 'general' | 'facturi'
 type Ctx = { rezervare_id: string; rezervare_nume?: string } | null
 type Jurnal = { id: string; ts: number; actiune: string; titlu: string; descriere: string; undo: any; anulat?: boolean }
@@ -433,13 +434,13 @@ export default function Agent() {
     try {
       // istoricul pentru AI: textul + starea cardurilor (ca sa stie ce s-a confirmat / renuntat)
       // imaginile intregi pleaca doar cu mesajul curent; in istoric ramane doar mentiunea lor
-      const mesaje = nou.map((m, i) => ({ role: m.role, content: m.content + (m.imagini?.length && i < nou.length - 1 ? `\n[a atașat ${m.imagini.length} capturi — deja citite]` : '') + (m.facturi?.length ? `\n[a atașat ${m.facturi.length === 1 ? 'factura' : m.facturi.length + ' facturi'}: ${m.facturi.map(f => f.nume_fisier).join(', ')}]` : '') + (m.cards?.length ? '\n' + m.cards.map(c => `[card ${c.tip}${c.actiune ? ' ' + c.actiune : ''}: ${c.titlu || ''} — ${c.stare || 'afișat'}${c.info ? ' · ' + c.info : ''}]`).join('\n') : '') }))
+      const mesaje = nou.map((m, i) => ({ role: m.role, content: m.content + (m.imagini?.length && i < nou.length - 1 ? `\n[a atașat ${m.imagini.length} capturi — deja citite]` : '') + (m.facturi?.length ? `\n[a atașat ${m.facturi.length === 1 ? 'factura' : m.facturi.length + ' facturi'}: ${m.facturi.map(f => f.nume_fisier).join(', ')}]` : '') + (m.acte?.length ? '\n' + m.acte.map(a => `[act citit și verificat de sistem (singura sursă pentru datele actului):\n${a}]`).join('\n') : '') + (m.cards?.length ? '\n' + m.cards.map(c => `[card ${c.tip}${c.actiune ? ' ' + c.actiune : ''}: ${c.titlu || ''} — ${c.stare || 'afișat'}${c.info ? ' · ' + c.info : ''}]`).join('\n') : '') }))
       const res = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mesaje, context: { pagina: pathname, mod, ...(mod === 'general' && ctx ? ctx : {}) }, imagini: [...imgs, ...imgsFact].map(c => ({ base64Data: c.base64Data, mimeType: c.mimeType })),
         // toate facturile atasate in conversatie, in ordine (#1, #2…) - Asistentul le propune dupa numar
         facturi: mod === 'facturi' ? nou.flatMap((m, i) => (m.facturi || []).map(f => ({ ...f, trimisa_acum: i === nou.length - 1 }))) : [] }) })
       const j = await res.json()
       if (!j.ok) setMsgs(m => [...m, { role: 'assistant', content: '⚠ ' + (j.error || 'Eroare'), ts: Date.now(), nota: true }])
-      else setMsgs(m => [...m, { role: 'assistant', content: j.reply || (j.cards?.length ? 'Ți-am pregătit mai jos:' : '…'), cards: (j.cards || []).map((c: Card) => c.tip === 'actiune' ? { ...c, stare: 'asteapta' } : c), ts: Date.now() }])
+      else setMsgs(m => [...m, { role: 'assistant', content: j.reply || (j.cards?.length ? 'Ți-am pregătit mai jos:' : '…'), cards: (j.cards || []).map((c: Card) => c.tip === 'actiune' ? { ...c, stare: 'asteapta' } : c), ts: Date.now(), ...(Array.isArray(j.acte) && j.acte.length ? { acte: j.acte } : {}) }])
     } catch (e: any) {
       setMsgs(m => [...m, { role: 'assistant', content: '⚠ Nu am putut contacta asistentul: ' + e.message, ts: Date.now(), nota: true }])
     }
