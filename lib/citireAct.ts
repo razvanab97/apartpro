@@ -11,8 +11,10 @@ import { citesteMrz, cnpValid } from '@/lib/actIdentitate'
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY ?? ''
 const URL_AI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/chat/completions'
-// modelul de vedere: implicit gpt-5 (mult mai bun la citit text mic / rotit); dacă nu e disponibil pe cont -> gpt-4.1 -> gpt-4o
-const MODELE = [process.env.OPENAI_ACT_MODEL, 'gpt-5', 'gpt-4.1', 'gpt-4o'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)
+// modelele de vedere (proba reală: gpt-5 nu e pe cont; pe rotirea bună gpt-4o a citit rândul MRZ perfect, gpt-4.1 aproape):
+// fiecare pas important se citește cu AMBELE, iar verificarea fără AI alege; OPENAI_ACT_MODEL (dacă e setat) vine primul
+const MODELE = [process.env.OPENAI_ACT_MODEL, 'gpt-4o', 'gpt-4.1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)
+const DOUA = MODELE.slice(0, 2)
 const eRationament = (m: string) => /^(gpt-5|o\d)/.test(m)
 
 const PROMPT = `Ești operator la recepția unei pensiuni și transcrii un act de identitate (buletin / carte de identitate românească sau străină, pașaport, permis de ședere) dintr-o fotografie. Fotografia poate fi rotită (90° / 180° / 270°), înclinată, cu reflexii sau neclară — citește oricum, întorcând mental textul.
@@ -85,12 +87,17 @@ export async function citesteAct(base64Data: string, o: { rapid?: boolean; depan
   // 2. MRZ pe toate cele 4 rotiri; câștigă prima rotire cu MRZ valid (verificare strictă)
   const ROT = [0, 90, 180, 270]
   const rotite = await Promise.all(ROT.map(g => roteste(buf, g)))
-  const mrzuri = await Promise.all(rotite.map(async v => apelJson(PROMPT_MRZ, await pregatita(v, 2000), 400, o.model)))
+  const mod = o.model ? [o.model] : DOUA
+  const imgRot = await Promise.all(rotite.map(v => pregatita(v, 2000)))
+  const mrzToate = await Promise.all(imgRot.flatMap(b => mod.map(m => apelJson(PROMPT_MRZ, b, 400, m))))
+  // pe fiecare rotire, cea mai bună dintre citirile modelelor
+  const mrzuri = ROT.map((_, i) => { const c = mrzToate.slice(i * mod.length, (i + 1) * mod.length); return c.reduce((a, b) => (b.eroare ? 0 : scorMrz(b.mrz)) > (a.eroare ? 0 : scorMrz(a.mrz)) ? b : a) })
   const scoruri = mrzuri.map(m => m.eroare ? 0 : scorMrz(m.mrz))
   const iMrz = scoruri.indexOf(Math.max(...scoruri))
   const mrzCitit = scoruri[iMrz] > 0 ? [{ este_act: true, mrz: mrzuri[iMrz].mrz as string[] } as CitireBruta] : []
   // 3. citirile complete: pe rotirea cu MRZ valid (color + clarificată); altfel pe toate 4, câștigă cea mai coerentă
-  const citeste = async (v: Buffer, clar: boolean) => apelJson(PROMPT + (clar ? '\nFotografia e alb-negru și clarificată.' : ''), await pregatita(v, 2000, clar), 900, o.model)
+  // citirea color cu primul model, cea clarificată cu al doilea (două priviri diferite; ce nu se potrivește rămâne gol)
+  const citeste = async (v: Buffer, clar: boolean) => apelJson(PROMPT + (clar ? '\nFotografia e alb-negru și clarificată.' : ''), await pregatita(v, 2000, clar), 900, o.model || (clar ? DOUA[DOUA.length - 1] : DOUA[0]))
   let brute: Record<string, unknown>[], rotAleasa: number | null = null
   if (mrzCitit.length) { rotAleasa = ROT[iMrz]; brute = await Promise.all([citeste(rotite[iMrz], false), citeste(rotite[iMrz], true)]) }
   else {
@@ -102,7 +109,7 @@ export async function citesteAct(base64Data: string, o: { rapid?: boolean; depan
   const brut = brute.filter(r => !r.eroare).map(j => ({ ...j, nume: `${j.prenume || ''} ${j.nume_familie || ''}`.trim() } as CitireBruta))
   if (!brut.length && !mrzCitit.length) return { ...gol, eroare: String(brute[0]?.eroare || 'Eroare la citire') }
   const rez = combinaCitiri([...brut, ...mrzCitit])
-  return { ...rez, citiri: 1 + mrzuri.length + brute.length + (mrzCitit.length ? 0 : 2),
-    ...(o.depanare ? { depanare: { secunde: Math.round((Date.now() - t0) / 100) / 10, modele: [loc.model, ...mrzuri.map(m => m.model), ...brute.map(b => b.model)], erori: [loc, ...mrzuri, ...brute].map(x => x.eroare).filter(Boolean),
-      scoruriMrz: scoruri, rotire: rotAleasa, mrz: mrzuri.map(m => m.mrz), citiri: brut } } : {}) }
+  return { ...rez, citiri: 1 + mrzToate.length + brute.length + (mrzCitit.length ? 0 : 2),
+    ...(o.depanare ? { depanare: { secunde: Math.round((Date.now() - t0) / 100) / 10, modele: [loc.model, ...mrzToate.map(m => m.model), ...brute.map(b => b.model)], erori: [loc, ...mrzToate, ...brute].map(x => x.eroare).filter(Boolean),
+      scoruriMrz: scoruri, rotire: rotAleasa, mrz: mrzToate.map(m => [m.model, m.mrz]), citiri: brut } } : {}) }
 }

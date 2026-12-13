@@ -22,6 +22,27 @@ const nume = (s: string) => s.replace(/<+$/, '').split('<').filter(Boolean).join
 export const majuscule = (s: string) => String(s || '').toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).trim()
 
 // nastere = AAMMZZ (verificat cu cifra lui de control), null dacă nu se verifică
+// rândul 2 TD2 valid (toate cifrele de control): exact, sau cu un singur caracter în plus scos
+const td2Ok = (b: string) => b.length === 36 && /^[A-Z0-9<]{9}\d[A-Z<]{3}\d{7}[MF<]\d{7}[A-Z0-9<]{7}\d$/.test(b) && ok(b.slice(0, 9), b[9]) && ok(b.slice(13, 19), b[19]) && ok(b.slice(21, 27), b[27])
+  && ok(b.slice(0, 10) + b.slice(13, 20) + b.slice(21, 35), b[35])
+function td2Rand2(L: string[]): string | null {
+  for (const l of L) if (td2Ok(l)) return l
+  // reparație: exact o variantă validă; la buletinul românesc, ambiguitatea se rupe doar de CNP-ul (cifra lui de control)
+  const cuCnp = (b: string) => { const o = b.slice(28, 35), n = b.slice(13, 19); return /^\d{7}$/.test(o) && cnpValid(o[0] + n + o.slice(1)) }
+  for (const l of L) if (l.length === 37) {
+    const c = [...new Set(Array.from({ length: 37 }, (_, i) => l.slice(0, i) + l.slice(i + 1)))].filter(td2Ok)
+    const r = c.length === 1 ? c : c.filter(b => b.slice(10, 13) === 'ROU' && cuCnp(b))
+    if (r.length === 1) return r[0]
+  }
+  return null
+}
+function citesteTd2(r1: string, b: string): Mrz {
+  const a = r1.padEnd(36, '<'), nr = b.slice(0, 9), nast = b.slice(13, 19), opt = b.slice(28, 35)
+  const cnp = /^\d{7}$/.test(opt) && cnpValid(opt[0] + nast + opt.slice(1)) ? opt[0] + nast + opt.slice(1) : null
+  const nm = /^I[DA<][A-Z<]{3}[A-Z]/.test(a) && /[A-Z]<<[A-Z]/.test(a.slice(5)) ? (() => { const [f, p = ''] = a.slice(5).split(/<{1,2}/).length ? a.slice(5).split('<<') : ['']; return { numeFamilie: f.replace(/<+$/, '').split('<').filter(Boolean).join(' '), prenume: p.replace(/<+$/, '').split('<').filter(Boolean).join(' ') } })() : { numeFamilie: '', prenume: '' }
+  return { tip: 'buletin', tara: b.slice(10, 13).replace(/</g, ''), ...nm, numar: nr.replace(/<+$/, ''), nrPersonal: cnp, nastere: nast }
+}
+
 export type Mrz = { tip: 'pasaport' | 'buletin'; numar: string | null; tara: string; prenume: string; numeFamilie: string; nrPersonal: string | null; nastere?: string | null }
 
 // TD3 = pasaport (2 x 44), TD1 = carte de identitate noua (3 x 30), TD2 = buletin vechi (2 x 36)
@@ -50,6 +71,13 @@ export function citesteMrz(linii: unknown): Mrz | null {
     const nast = b.slice(0, 6), nastOk = compus && /^\d{6}$/.test(nast) && ok(nast, b[6]), nr = compus ? nr0 : '#########'
     const cnp = [...(a.slice(15) + '<' + b.slice(18, 29)).matchAll(/\d{13}/g)].map(m => m[0]).find(c => cnpValid(c) && (!nastOk || c.slice(1, 7) === nast)) || null
     return { tip: 'buletin', tara: a.slice(2, 5).replace(/</g, ''), ...numeDin(L[t1 + 2]), numar: ok(nr, a[14]) ? nr.replace(/<+$/, '') : null, nrPersonal: cnp, nastere: nastOk ? nast : null }
+  }
+  // Update 386: rândul 2 al buletinului (cel cu cifre de control) ajunge și singur - în proba reală AI-ul l-a citit perfect,
+  // dar rândul 1 (numele) trunchiat; un rând 2 cu UN caracter în plus se repară doar dacă trec toate cele 4 cifre de control
+  const td2 = td2Rand2(L)
+  if (td2) {
+    const r1 = L.find(l => /^I[DA<]/.test(l) && l !== td2)
+    return { ...citesteTd2(r1 || '', td2) }
   }
   // buletin romanesc (TD2, 2 x 36): IDROUNUME<<PRENUME / XZ123456<4ROU8911159M2811154 1234567 4
   // Update 383: la buletinul românesc CNP-ul NU e întreg în MRZ - câmpul opțional (poz. 28-34) = prima cifră a CNP-ului +
