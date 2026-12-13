@@ -14,6 +14,7 @@ import { oreRezervare } from '@/lib/oreRezervare'
 
 import { SITE, WHATSAPP, T, codRezervare, nr, fmtBani, ziLunaAn, noptiIntre, numeSalutImplicit, incarcaFonturi, deseneaza, type Limba, type DateConfirmare } from '@/lib/confirmareDesen'
 import { faraNrApartament } from '@/lib/adresaPublica'
+import { patchDinConfirmare, numeComplet } from '@/lib/confirmareSync'
 
 // PDF minim (o pagina, imaginea JPEG pe toata pagina, fara margini) - fara biblioteci
 function pdfDinJpeg(jpeg: Uint8Array, wPx: number, hPx: number): Blob {
@@ -60,7 +61,8 @@ function textConfirmare(d: DateConfirmare) {
 
 // Se deschide fie cu rezervarea deja incarcata (editorul), fie doar cu id-ul ei (ex. fereastra rapida din Calendar)
 // onAvans: din fereastra rezervării (avansul de plătit ajunge în formular și se salvează odată cu el); fără el se scrie direct
-export default function ConfirmareClient(props: { rezervare?: any; apt?: any; rezervareId?: string; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void }) {
+// onModifica (Update 385): din fereastra rezervării - numele / prețul / oaspeții schimbați aici ajung în formular; fără el se scriu direct
+export default function ConfirmareClient(props: { rezervare?: any; apt?: any; rezervareId?: string; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void; onModifica?: (patch: Record<string, unknown>) => void }) {
   const [incarcat, setIncarcat] = useState<{ r: any; apt: any } | null>(props.rezervare ? { r: props.rezervare, apt: props.apt } : null)
   const [eroare, setEroare] = useState<string | null>(null)
   useEffect(() => {
@@ -69,7 +71,7 @@ export default function ConfirmareClient(props: { rezervare?: any; apt?: any; re
       .then(({ data, error }) => error || !data ? setEroare(error?.message || 'Rezervarea nu a fost găsită') : setIncarcat({ r: data, apt: (data as any).apartament }))
       .catch((e: any) => setEroare(e.message))
   }, [props.rezervare, props.rezervareId])
-  if (incarcat) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} onClose={props.onClose} onAvans={props.onAvans} />
+  if (incarcat) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} onClose={props.onClose} onAvans={props.onAvans} onModifica={props.onModifica} />
   return (
     <div onClick={props.onClose} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(3,7,15,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderRadius: 12, background: '#0B1524', border: '1px solid rgba(159,215,255,0.14)', color: eroare ? '#F87171' : 'rgba(159,215,255,0.7)', fontSize: 13 }}>
@@ -123,7 +125,7 @@ export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   try { return await blob() } catch { deseneaza(cv, d, null); return await blob() }  // poza fara CORS -> fara poza
 }
 
-function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans }: { rezervare: any; apt: any; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void }) {
+function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }: { rezervare: any; apt: any; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void; onModifica?: (patch: Record<string, unknown>) => void }) {
   const aptId = apt?.id || rezervare.apartament_id
   const im0 = implicite(rezervare)
   const totalImplicit = im0.totalImplicit
@@ -168,6 +170,28 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans }: { rezervare
     }, 800)
     return () => clearTimeout(t)
   }, [avansDe, avansTermen])  // eslint-disable-line react-hooks/exhaustive-deps
+  // Update 385 (cerut direct: „orice actualizare facem în zona de confirmare client de preț, număr oaspeți, nume, să se salveze și
+  // în toată rezervarea”): după o modificare făcută aici (nu la deschidere), lib/confirmareSync -> rezervarea
+  const sincAtins = useRef(false), bazaRez = useRef<Record<string, unknown>>(rezervare || {})
+  const [sinc, setSinc] = useState<'' | 'salvez' | string>('')
+  const ETICHETE: Record<string, string> = { nume_client: 'numele', nr_persoane: 'nr. oaspeți', valoare_bruta: 'prețul' }
+  useEffect(() => {
+    if (!sincAtins.current || !rezervare?.id) return
+    const t = setTimeout(async () => {
+      const patch = patchDinConfirmare(bazaRez.current, { nume: prenume, oaspeti, total })
+      const ce = Object.keys(patch).filter(k => ETICHETE[k]).map(k => ETICHETE[k]).join(', ')
+      if (!Object.keys(patch).length) { setSinc(''); return }
+      if (onModifica) { onModifica(patch); bazaRez.current = { ...bazaRez.current, ...patch }; setSinc(`ok:${ce}`); return }
+      setSinc('salvez')
+      const { error } = await supabase.from('rezervari').update(patch).setHeader('x-sursa', 'aplicatie').eq('id', rezervare.id)
+      if (error) { setSinc(`Nu s-a salvat în rezervare: ${error.message}`); return }
+      bazaRez.current = { ...bazaRez.current, ...patch }; setSinc(`ok:${ce}`)
+      window.dispatchEvent(new CustomEvent('rezervari:modificate'))
+    }, 800)
+    return () => clearTimeout(t)
+  }, [prenume, oaspeti, total])  // eslint-disable-line react-hooks/exhaustive-deps
+  // salutul cu un singur cuvânt nu schimbă numele din rezervare (ar pierde numele de familie) - se spune lângă câmp
+  const doarSalut = !!prenume.trim() && !numeComplet(prenume) && prenume.trim().toLowerCase() !== numeSalutImplicit(rezervare.nume_client, rezervare.canal).trim().toLowerCase()
   // moneda afisata pe confirmare (cerut direct: „să putem selecta să apară prețul și în euro sau alte monede”):
   // sumele se scriu in moneda rezervarii, se convertesc la cursul BNR al zilei; suma in moneda rezervarii ramane scrisa mic
   const monedaBaza = String(rezervare.moneda || 'RON').toUpperCase()
@@ -308,11 +332,11 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans }: { rezervare
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            {et('Nume („Vă mulțumim, …!”)', <input data-camp="prenume" value={prenume} onChange={e => setPrenume(e.target.value)} style={camp} />)}
-            {et('Oaspeți', <input data-camp="oaspeti" type="number" min={1} value={oaspeti} onChange={e => setOaspeti(e.target.value)} style={camp} />)}
+            {et('Nume („Vă mulțumim, …!”)', <input data-camp="prenume" value={prenume} onChange={e => { sincAtins.current = true; setPrenume(e.target.value) }} style={camp} />)}
+            {et('Oaspeți', <input data-camp="oaspeti" type="number" min={1} value={oaspeti} onChange={e => { sincAtins.current = true; setOaspeti(e.target.value) }} style={camp} />)}
             {et('Ora check-in', <input data-camp="ora-ci" value={oraCi} onChange={e => setOraCi(e.target.value)} style={camp} />)}
             {et('Ora check-out', <input data-camp="ora-co" value={oraCo} onChange={e => setOraCo(e.target.value)} style={camp} />)}
-            {et(`Total sejur (${monedaBaza})`, <input data-camp="total" inputMode="decimal" value={total} onChange={e => setTotal(e.target.value)} style={camp} />, '#E8CCFF')}
+            {et(`Total sejur (${monedaBaza})`, <input data-camp="total" inputMode="decimal" value={total} onChange={e => { sincAtins.current = true; setTotal(e.target.value) }} style={camp} />, '#E8CCFF')}
             {et(`Plătit / avans (${monedaBaza})`, <input data-camp="achitat" inputMode="decimal" value={achitat} onChange={e => setAchitat(e.target.value)} style={camp} />, '#E8CCFF')}
           </div>
           <div data-discount style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
@@ -326,6 +350,10 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans }: { rezervare
             {et(`Avans de plătit (${monedaBaza})`, <input data-camp="avans-de-platit" inputMode="decimal" placeholder="gol = fără rând" value={avansDe} onChange={e => { avansAtins.current = true; setAvansDe(e.target.value) }} style={camp} />, '#F3A6E0')}
             {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => { avansAtins.current = true; setAvansTermen(e.target.value) }} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
           </div>
+          {(sinc || doarSalut) && <div data-sinc-rezervare style={{ fontSize: 11.5, marginTop: -4, color: sinc.startsWith('ok:') ? '#5EEAD4' : sinc === 'salvez' || !sinc ? 'rgba(159,215,255,0.6)' : '#F87171' }}>
+            {sinc.startsWith('ok:') ? `✓ Salvat și în rezervare: ${sinc.slice(3)}` : sinc === 'salvez' ? 'Se salvează în rezervare…' : sinc}
+            {doarSalut && <div data-sinc-salut style={{ color: 'rgba(159,215,255,0.6)' }}>Numele cu un singur cuvânt rămâne doar salut; ca să schimbi numele din rezervare, scrie-l complet (prenume și nume).</div>}
+          </div>}
           {avansSalvat && <div data-avans-rezervare style={{ fontSize: 11.5, marginTop: -4, color: avansSalvat === 'ok' ? '#5EEAD4' : avansSalvat === 'salvez' ? 'rgba(159,215,255,0.6)' : '#F87171' }}>
             {avansSalvat === 'ok' ? (nr(avansDe) > 0 ? `✓ Trecut și în rezervare: avans de primit ${fmtBani(nr(avansDe), monedaBaza)}${avansTermen ? ` până la ${avansTermen.split('-').reverse().join('.')}` : ''}` : '✓ Scos din rezervare: niciun avans de primit') : avansSalvat === 'salvez' ? 'Se salvează în rezervare…' : avansSalvat}
           </div>}

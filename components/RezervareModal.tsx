@@ -1357,7 +1357,12 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
           if (data) { setEditing(data); setDublataInfo('✓ Rezervare nouă creată (dublată) — acum o editezi pe ea'); setTimeout(() => setDublataInfo(null), 7000) }
         }} />}
       {documentConf && <DocumentConfirmare rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setDocumentConf(false)} />}
-      {confirmare && <ConfirmareClient rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setConfirmare(false)} onAvans={editing.id ? (c, t) => set({ avans_cerut: c, avans_termen: t }) : undefined} />}
+      {confirmare && <ConfirmareClient rezervare={editing} apt={apartamente.find(a => a.id === editing.apartament_id) || editing.apartament || null} onClose={() => setConfirmare(false)} onAvans={editing.id ? (c, t) => set({ avans_cerut: c, avans_termen: t }) : undefined}
+        // Update 385: numele / prețul / oaspeții schimbați în confirmare -> formularul rezervării (salvat automat); prețul prin
+        // aceeași recalculare a comisionului ca la câmpul „Total” (doar când rezervarea are procent de comision)
+        onModifica={editing.id ? p => { const { valoare_bruta, comision_platforma_valoare, tva_comision_platforma, ...rest } = p; void comision_platforma_valoare; void tva_comision_platforma
+          if (Object.keys(rest).length) set(rest)
+          if (valoare_bruta != null) { if (Number(editing.comision_platforma_procent) > 0) recalcComisionPlatforma(valoare_bruta as number, editing.comision_platforma_procent); else set({ valoare_bruta }) } } : undefined} />}
     </div>
   )
 }
