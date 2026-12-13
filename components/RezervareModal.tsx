@@ -1,6 +1,6 @@
 'use client'
 import { oreRezervare, textOre } from '@/lib/oreRezervare'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase, normalizeWaPhone, pretRezervareText, CANALE_LABEL, STATUS_REZERVARE_LABEL, STATUS_PLATA_LABEL, STATUS_DECONT_LABEL, STATUS_FACTURARE_LABEL, numVal, numInput, areDecontProprietar, type Apartament } from '@/lib/supabase'
 import { X, Minus, Plus, Hash, ChevronDown, FileText, ExternalLink, Loader2, Moon, AlertTriangle, Phone, MessageCircle, Globe, Handshake, CircleDot, CalendarDays, Wallet, Receipt, History } from 'lucide-react'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
@@ -13,7 +13,8 @@ import ProformaOblio from '@/components/ProformaOblio'
 import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
 import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
 import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
-import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, type Vizite } from '@/lib/fisaVizite'
+import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, eCopiere, type Vizite } from '@/lib/fisaVizite'
+import { identitateRezervare } from '@/lib/fisaCazare'
 import { clientDinFisa } from '@/lib/fisaFactura'
 import WhatsappRezervare from '@/components/WhatsappRezervare'
 import { CULOARE_OPTIUNI, CULORI_REZ, culoareRez } from '@/lib/culoareRezervare'
@@ -636,7 +637,8 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
   // deschidere a linkului de check-in e un rând în istoric (oră, ce a făcut, ce a văzut, aparatul); rezumatul e deasupra
   const vizLink = fisaRez?.vizite || null
   for (const e of vizLink?.evenimente || []) evFisa.push({ la: e.la, pana_la: e.la, tip: 'link', sursa: 'fisa',
-    randuri: [{ icon: e.etapa === 'acces' ? '🔑' : '🔗', text: `${e.tip === 'dupa_fisa' ? 'A trimis fișa și vede' : `${(TIP_TEXT[e.tip] || e.tip).replace(/^a /, 'A ')} de check-in → vede`} ${ETAPA_TEXT[e.etapa] || e.etapa}${e.disp ? ` · ${e.disp}` : ''}`, ton: e.etapa === 'acces' ? 'bun' : 'neutru' }] })
+    // Update 379: copierea Wi-Fi-ului / parolei / codului de pe pagina cu datele de acces
+    randuri: eCopiere(e.tip) ? [{ icon: e.tip === 'copiat_cod' ? '🔑' : '📶', text: `${(TIP_TEXT[e.tip] || e.tip).replace(/^a /, 'A ')}${e.tip === 'copiat_cod' ? '' : ' — probabil e la locație'}${e.disp ? ` · ${e.disp}` : ''}`, ton: 'bun' }] : [{ icon: e.etapa === 'acces' ? '🔑' : '🔗', text: `${e.tip === 'dupa_fisa' ? 'A trimis fișa și vede' : `${(TIP_TEXT[e.tip] || e.tip).replace(/^a /, 'A ')} de check-in → vede`} ${ETAPA_TEXT[e.etapa] || e.etapa}${e.disp ? ` · ${e.disp}` : ''}`, ton: e.etapa === 'acces' ? 'bun' : 'neutru' }] })
   const evIst = ist.stare === 'ok' ? [...evenimente(ist.intrari, numeApt, moneda), ...evFisa].sort((a, b) => Date.parse(b.la) - Date.parse(a.la)) : []
   // cifra de pe filă numără modificările, nu și fiecare deschidere a linkului
   const nrIst = evIst.filter(e => e.tip !== 'creata' && e.tip !== 'link').length
@@ -836,6 +838,22 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                 </div>
               </div>
             </Group>
+
+            {/* Update 379: datele din buletin / fișă (CNP, act, domiciliu) - unde sunt salvate și ce lipsește */}
+            {editing.id && (() => {
+              const idt = identitateRezervare({ fisa: fisaRez, observatii: editing.observatii, cand: candIst })
+              return (
+                <Group title="Date de identificare">
+                  <div data-identitate data-identitate-ton={idt.ton} style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+                    <div data-identitate-sursa style={{ color: { bun: '#4ADE80', atentie: '#FCD34D', neutru: C.muted }[idt.ton], fontWeight: 600 }}>🪪 {idt.sursa}</div>
+                    {idt.randuri.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0,1fr)', gap: '4px 14px' }}>
+                      {idt.randuri.map(([k, v]) => <Fragment key={k}><span style={{ color: C.muted }}>{k}</span><span data-identitate-camp={k} className={/CNP|pașaport|Buletin|Pașaport/.test(k) ? 'rz-mono' : undefined} style={{ fontWeight: 600, overflowWrap: 'anywhere', color: v ? C.text : C.amber }}>{v || 'lipsește'}</span></Fragment>)}
+                    </div>}
+                    {idt.lipsa.length > 0 && <div style={{ fontSize: 11.5, color: C.faint }}>Ce lipsește se completează de oaspete în fișa de cazare (linkul de check-in din fila WhatsApp).</div>}
+                  </div>
+                </Group>
+              )
+            })()}
 
             <Group title="Observații">
               <textarea value={editing.observatii || ''} onChange={e => set({ observatii: e.target.value })} rows={2} placeholder="Notițe interne..." style={{ resize: 'vertical' }} />
@@ -1226,7 +1244,8 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
                   {vizLink && vizLink.nr > 0 && <div data-fisa-link-ore style={{ color: C.muted, lineHeight: 1.6 }}>
                     Prima deschidere: <b style={{ color: C.text }}>{candIst(vizLink.prima_la)}</b> · ultima: <b style={{ color: C.text }}>{candIst(vizLink.ultima_la)}</b> · {vizLink.nr} {vizLink.nr === 1 ? 'deschidere' : 'deschideri'}
                     {vizLink.acces_prima_la && <><br />Datele de acces văzute: <b style={{ color: C.text }}>{candIst(vizLink.acces_prima_la)}</b>{vizLink.acces_ultima_la && vizLink.acces_ultima_la !== vizLink.acces_prima_la ? <> · ultima dată <b style={{ color: C.text }}>{candIst(vizLink.acces_ultima_la)}</b></> : null}</>}
-                    {vizLink.nr > vizLink.evenimente.length && <><br />În istoric: ultimele {vizLink.evenimente.length} deschideri.</>}
+                    {vizLink.wifi_prima_la && <><br /><span data-fisa-link-wifi>📶 Wi-Fi copiat: <b style={{ color: '#4ADE80' }}>{candIst(vizLink.wifi_prima_la)}</b>{vizLink.wifi_ultima_la && vizLink.wifi_ultima_la !== vizLink.wifi_prima_la ? <> · ultima dată <b style={{ color: C.text }}>{candIst(vizLink.wifi_ultima_la)}</b></> : null} — de obicei îl copiază când a ajuns în apartament</span></>}
+                    {(() => { const nd = vizLink.evenimente.filter(e => !eCopiere(e.tip)).length; return vizLink.nr > nd ? <><br />În istoric: ultimele {nd} deschideri.</> : null })()}
                   </div>}
                   {fisaRez.vizite_lipsa && <div className="rz-note">Istoricul linkului pornește după migrarea SQL (tabelul fisa_link_vizite).</div>}
                 </div>

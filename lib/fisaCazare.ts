@@ -127,3 +127,38 @@ export function fisaDinAct(a: ActCitit, numeRezervare: string, sursa: string, la
 export const precompletareCompleta = (f: Fisa | null | undefined) => !!f?.precompletata && Object.keys(valideazaFisa({ ...f, acord: true })).length === 0
 // pe pagina oaspetelui nu trimitem CNP-ul / adresa întreagă (linkul poate fi trimis mai departe): doar cât să-și recunoască datele
 export const ascundeCnp = (c: string) => { const x = String(c || ''); return x.length > 4 ? '•'.repeat(Math.min(9, x.length - 4)) + x.slice(-4) : x }
+
+// ── Datele de identificare în fila „Rezervare” (Update 379, cerut direct: „unde se salvează informația din buletin când
+// înregistrăm manual o rezervare? să fie în tabul rezervării toată informația, să vedem că avem CNP-ul și adresa”).
+// Sursele, în ordine: fișa completată de oaspete → buletinul citit la crearea rezervării (fișa precompletată, Calendar /
+// Asistent) → doar CNP-ul / pașaportul scris în Observații la crearea rezervării (fără adresă). Pur (testat).
+export type Identitate = { sursa: string; ton: 'bun' | 'atentie' | 'neutru'; randuri: [string, string][]; lipsa: string[] }
+const zz = (d: string) => /^\d{4}-\d{2}-\d{2}/.test(d || '') ? d.slice(0, 10).split('-').reverse().join('.') : d || ''
+export function identitateRezervare(o: { fisa?: { completata_la?: string | null; date?: Fisa | null } | null; observatii?: string | null; cand?: (la: string) => string }): Identitate {
+  const cand = o.cand || ((la: string) => la), d = o.fisa?.date || null
+  if (d && (o.fisa?.completata_la || d.precompletata)) {
+    const a = d.din_act, pas = a?.tip_act === 'pasaport' || (!!d.tara_domiciliu && !eRomania(d.tara_domiciliu))
+    const nastere = a?.data_nasterii || nastereDinCnp(d.cnp)
+    const randuri: [string, string][] = [
+      ['Nume', `${d.prenume || ''} ${d.nume || ''}`.trim()],
+      [pas ? 'Nr. pașaport / act' : 'CNP', d.cnp || ''],
+      ...(a && (a.serie || a.numar) ? [[a.tip_act === 'pasaport' ? 'Pașaport' : 'Buletin', [a.serie, a.numar].filter(Boolean).join(' ')] as [string, string]] : []),
+      ...(nastere ? [['Data nașterii', zz(nastere)] as [string, string]] : []),
+      ['Domiciliu', [d.adresa, d.localitate, d.tara_domiciliu].filter(x => String(x || '').trim()).join(', ')],
+    ]
+    const lipsa = randuri.filter(([k, v]) => !v.trim() && k !== 'Data nașterii').map(([k]) => k)
+    // doar țara (fără localitate / adresă) nu e un domiciliu
+    if (!String(d.adresa || '').trim() && !String(d.localitate || '').trim() && !lipsa.includes('Domiciliu')) { lipsa.push('Domiciliu'); randuri[randuri.length - 1][1] += ' (fără localitate și adresă)' }
+    const dinAct = d.precompletata ? `Din ${a?.tip_act === 'pasaport' ? 'pașaport' : 'buletin'}, salvat la crearea rezervării (${d.precompletata.sursa === 'calendar' ? 'Calendar' : 'Asistent'})` : ''
+    const sursa = o.fisa?.completata_la ? (dinAct ? `${dinAct} · fișa confirmată de oaspete ${cand(o.fisa.completata_la)}` : `Din fișa de cazare completată de oaspete · ${cand(o.fisa.completata_la)}`)
+      : `${dinAct}${d.precompletata?.la ? ` · ${cand(d.precompletata.la)}` : ''} · oaspetele încă n-a confirmat fișa scurtă`
+    return { sursa, ton: lipsa.length ? 'atentie' : 'bun', randuri, lipsa }
+  }
+  const obs = o.observatii || '', cnp = /CNP:\s*(\d{13})/i.exec(obs)?.[1], pasp = /Pa[șs]aport:\s*([A-Z0-9]{5,})/i.exec(obs)?.[1]
+  if (cnp || pasp) {
+    const nastere = cnp ? nastereDinCnp(cnp) : ''
+    return { sursa: 'Doar din Observații (scris la crearea rezervării) — adresa nu e salvată', ton: 'atentie',
+      randuri: [[cnp ? 'CNP' : 'Nr. pașaport', (cnp || pasp)!], ...(nastere ? [['Data nașterii', zz(nastere)] as [string, string]] : []), ['Domiciliu', '']], lipsa: ['Domiciliu'] }
+  }
+  return { sursa: 'Încă nu avem datele de identificare — le trimite oaspetele prin fișa de cazare (linkul de check-in)', ton: 'neutru', randuri: [], lipsa: [] }
+}

@@ -1,7 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import { clientFacturaDinFisa, curataFisa, valideazaFisa, precompletareCompleta, type Fisa } from '@/lib/fisaCazare'
 import { clientDinFisa } from '@/lib/fisaFactura'
-import type { Vizite, EtapaVizita, TipVizita } from '@/lib/fisaVizite'
+import type { Vizite, EtapaVizita, TipVizita, CeCopiat } from '@/lib/fisaVizite'
+import { tipCopiere } from '@/lib/fisaVizite'
 
 // Fișa de cazare - partea de server: rezervarea după linkul personal (/c/<id rezervare>) și păstrarea fișei.
 // Tabelul fise_cazare (o fișă pe rezervare). Cu FISA_DEMO=1 (doar local, pentru probă) fișele stau în memoria
@@ -132,9 +133,21 @@ export async function noteazaVizita(rezId: string, etapa: EtapaVizita, tip: TipV
   const { error } = await supabase.rpc('fisa_link_vizita', { p_rez: rezId, p_etapa: etapa, p_disp: disp.slice(0, 30), p_tip: tip })
   return error ? error.message : null
 }
+// Update 379: o copiere de pe pagina cu datele de acces (Wi-Fi / parola / codul) - funcția SQL fisa_link_copiere (migrarea
+// dată în chat). Nu crește numărul de deschideri. Fără migrare: nu se notează nimic (eroarea se întoarce, pagina oaspetelui o ignoră).
+export async function noteazaCopiere(rezId: string, ce: CeCopiat, disp: string): Promise<string | null> {
+  if (DEMO) {
+    const la = new Date().toISOString(), v = memVizite.get(rezId), e = { la, etapa: 'acces', disp: disp.slice(0, 30), tip: tipCopiere(ce) }, w = ce !== 'cod'
+    memVizite.set(rezId, v ? { ...v, wifi_prima_la: v.wifi_prima_la || (w ? la : null), wifi_ultima_la: w ? la : v.wifi_ultima_la || null, evenimente: [e, ...v.evenimente].slice(0, 40) }
+      : { prima_la: la, ultima_la: la, nr: 0, acces_prima_la: null, acces_ultima_la: null, wifi_prima_la: w ? la : null, wifi_ultima_la: w ? la : null, evenimente: [e] })
+    return null
+  }
+  const { error } = await supabase.rpc('fisa_link_copiere', { p_rez: rezId, p_ce: ce, p_disp: disp.slice(0, 30) })
+  return error ? error.message : null
+}
 export async function citesteVizite(rezId: string): Promise<Vizite | null | typeof VIZITE_LIPSA> {
   if (DEMO) return memVizite.get(rezId) || null
-  const { data, error } = await supabase.from('fisa_link_vizite').select('prima_la,ultima_la,nr,acces_prima_la,acces_ultima_la,evenimente').eq('rezervare_id', rezId).maybeSingle()
+  const { data, error } = await supabase.from('fisa_link_vizite').select('*').eq('rezervare_id', rezId).maybeSingle()
   if (error) return /fisa_link_vizite|42P01|PGRST205|schema cache/i.test(`${error.code} ${error.message}`) ? VIZITE_LIPSA : null
   return data ? { ...data, evenimente: Array.isArray(data.evenimente) ? data.evenimente : [] } as Vizite : null
 }

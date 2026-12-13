@@ -91,7 +91,9 @@ const CSS = `
 @media (max-width:520px){.gh-step{grid-template-columns:38px 1fr;gap:12px}.gh-num{font-size:36px}.gh-step h3{font-size:20px}}
 `
 
-export default function GhidView({ g: gTot, fix = true, limbaStart }: { g: Ghid; fix?: boolean; limbaStart?: 'ro' | 'en' }) {
+// laCopiere (Update 379): doar pe linkul rezervării (/c/<rezervare>) - un rând din „Acces rapid” copiat (butonul „Copiază”
+// sau selectat și copiat de mână), ca să se vadă în istoricul rezervării când a copiat Wi-Fi-ul (= de obicei a ajuns)
+export default function GhidView({ g: gTot, fix = true, limbaStart, laCopiere }: { g: Ghid; fix?: boolean; limbaStart?: 'ro' | 'en'; laCopiere?: (a: Ghid['acces'][number]) => void }) {
   const g = doarVizibile(gTot)  // ce e marcat „ascuns” in editor nu apare oaspetelui
   const [l, setL] = useState<'ro' | 'en'>(limbaStart || 'ro')
   const [mare, setMare] = useState<string | null>(null)
@@ -114,7 +116,11 @@ export default function GhidView({ g: gTot, fix = true, limbaStart }: { g: Ghid;
   const tel = g.telefon.replace(/[^0-9]/g, '')
 
   return (
-    <div className={'gh' + (fix ? ' fix' : '')} lang={l}>
+    <div className={'gh' + (fix ? ' fix' : '')} lang={l} onCopy={laCopiere ? () => {
+      // copiere de mână (selectat + Copiază): ce rând din „Acces rapid” e în textul selectat
+      const sel = String(window.getSelection?.() || '').trim()
+      if (sel) for (const a of acces) if (a.valoare.trim().length >= 3 && sel.includes(a.valoare.trim())) laCopiere(a)
+    } : undefined}>
       <style>{CSS}</style>
       {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Quicksand:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" />
@@ -153,7 +159,7 @@ export default function GhidView({ g: gTot, fix = true, limbaStart }: { g: Ghid;
               {acces.map((a, i) => (
                 <div key={i} className={'gh-q' + (a.cod ? ' cod' : '')}>
                   <span><span className="l">{t(a.ro, a.en)}</span><span className="v">{a.valoare}</span>{t(a.nota_ro || '', a.nota_en || '') && <span className="n">{t(a.nota_ro || '', a.nota_en || '')}</span>}</span>
-                  {btnCopy('a' + i, a.valoare)}
+                  <span onClickCapture={() => laCopiere?.(a)} style={{ display: 'contents' }}>{btnCopy('a' + i, a.valoare)}</span>
                 </div>
               ))}
             </div>

@@ -31,7 +31,7 @@ export default async function CheckinRezervare({ params, searchParams }: { param
   // doar în proba locală: fișa salvată, ca să se vadă ce s-a păstrat (inclusiv datele citite din poza actului)
   if (eDemoFisa() && fisa && (await searchParams).fisa === '1') return <pre style={{ position: 'fixed', inset: 0, overflow: 'auto', margin: 0, padding: 16, background: '#120d0a', color: '#D1D0CB', font: '13px/1.5 ui-monospace,Menlo,monospace', whiteSpace: 'pre-wrap' }}>{JSON.stringify(fisa.date?.pj && fisa.date.firma ? { ...fisa, client_factura_de_scris: clientFacturaDinFisa(fisa.date.firma) } : fisa.date ? { ...fisa, client_factura_de_scris: clientDinFisa(fisa.date) } : fisa, null, 2)}</pre>
   // Update 376: fiecare variantă notează deschiderea linkului, cu ce vede oaspetele (components/VizitaLink)
-  if ((fisa || fara) && g) return <><VizitaLink token={rez.id} etapa="acces" /><GhidPublicClient g={g.ghid} aptId={g.apt.id} /></>
+  if ((fisa || fara) && g) return <><VizitaLink token={rez.id} etapa="acces" /><GhidPublicClient g={g.ghid} aptId={g.apt.id} rezToken={rez.id} /></>
   if (fisa || fara) return <><VizitaLink token={rez.id} etapa="mesaj" /><Mesaj t={fisa ? "✅ Fișa de cazare a fost înregistrată. Datele de acces vi le trimitem pe WhatsApp. / Your registration form was received — we will send your access details on WhatsApp." : "Datele de acces vi le trimitem pe WhatsApp. / We will send your access details on WhatsApp."} /></>
   const parti = String(rez.nume_client || '').trim().split(/\s+/).filter(Boolean)
   return (<>

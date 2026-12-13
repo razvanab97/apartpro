@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { curataFisa, valideazaFisa } from '@/lib/fisaCazare'
-import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF, completeazaScurt, noteazaVizita } from '@/lib/fisaCazareServer'
-import { ETAPE, TIPURI, eRobot, dispozitivDinUA } from '@/lib/fisaVizite'
+import { rezervareDinToken, salveazaFisa, salveazaFacturaPJ, salveazaFacturaPF, completeazaScurt, noteazaVizita, noteazaCopiere } from '@/lib/fisaCazareServer'
+import { ETAPE, TIPURI, COPIERI, eRobot, dispozitivDinUA } from '@/lib/fisaVizite'
 import { GET as firmaAnaf } from '@/app/api/firma/route'
 import { POST as scanCi } from '@/app/api/scan-ci/route'
 
@@ -22,6 +22,12 @@ function preaVizite(token: string) {   // deschiderile: max. 30 / 10 min pe link
   l.push(t); vizite.set(token, l); return l.length > 30
 }
 
+const copieri = new Map<string, number[]>()
+function preaCopieri(token: string) {
+  const t = Date.now(), l = (copieri.get(token) || []).filter(x => t - x < 600_000)
+  l.push(t); copieri.set(token, l); return l.length > 20
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
   const rez = await rezervareDinToken(token)
@@ -33,6 +39,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     const etapa = ETAPE.includes(corp.vizita.etapa) ? corp.vizita.etapa : null, tip = TIPURI.includes(corp.vizita.tip) ? corp.vizita.tip : 'deschidere'
     if (!etapa || eRobot(ua) || preaVizite(token)) return NextResponse.json({ ok: true, notat: false }, { headers: fara })
     const e = await noteazaVizita(rez.id, etapa, tip, dispozitivDinUA(ua))
+    return NextResponse.json({ ok: true, notat: !e }, { headers: fara })
+  }
+  // Update 379: oaspetele a copiat Wi-Fi-ul / parola / codul de pe pagina cu datele de acces - limita ei separată (20 / 10 min)
+  if (corp?.copiere && typeof corp.copiere === 'object') {
+    const ua = req.headers.get('user-agent') || ''
+    const ce = COPIERI.includes(corp.copiere.ce) ? corp.copiere.ce : null
+    if (!ce || eRobot(ua) || preaCopieri(token)) return NextResponse.json({ ok: true, notat: false }, { headers: fara })
+    const e = await noteazaCopiere(rez.id, ce, dispozitivDinUA(ua))
     return NextResponse.json({ ok: true, notat: !e }, { headers: fara })
   }
   if (prea(token)) return NextResponse.json({ ok: false, eroare: 'Prea multe încercări — reîncercați în câteva minute' }, { status: 429, headers: fara })
