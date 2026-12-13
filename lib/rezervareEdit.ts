@@ -35,6 +35,8 @@ export function decont(editing: any, apartamente: Apartament[]) {
 
 export function validareRezervare(editing: any): string | null {
   if (!editing.nume_client) return 'Completează numele clientului'
+  // Update 389 (raportat direct: două rezervări „pierdute” - scoase de pe orice apartament, deci invizibile în calendar)
+  if (!editing.apartament_id && editing.status_rezervare !== 'anulata') return 'Alege apartamentul — fără apartament rezervarea nu mai apare în calendar'
   if (!editing.data_checkin || !editing.data_checkout) return 'Completează datele'
   if (editing.data_checkout < editing.data_checkin) return 'Data checkout nu poate fi înainte de check-in'
   // rezervare de zi (check-out în aceeași zi): orele de stat la locație sunt obligatorii

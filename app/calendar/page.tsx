@@ -13,6 +13,7 @@ import RezervareEditor from '@/components/RezervareEditor'
 import ConfirmareClient from '@/components/ConfirmareClient'
 import OfertaLink, { type OfertaInitiala } from '@/components/OfertaLink'
 import NealocatePanel from '@/components/NealocatePanel'
+import FaraApartamentPanel from '@/components/FaraApartamentPanel'
 import Unire5sdInfo from '@/components/Unire5sd'
 import { RangeCalendar } from '@/components/PriceCalc'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
@@ -221,6 +222,8 @@ export default function CalendarPage() {
   // Editarea deschide formularul complet (acelasi ca in Rezervari) - inainte era un editor separat,
   // simplificat, iar butonul lui ramanea sub marginea ecranului in cardul rezervarii
   const [editId, setEditId] = useState<string|null>(null)
+  // Update 389: crește la fiecare încărcare -> secțiunea „Rezervări fără apartament” se recitește
+  const [versFara, setVersFara] = useState(0)
   const [confirmareId, setConfirmareId] = useState<string|null>(null)
   const [ciPreview, setCiPreview] = useState<string|null>(null)
   const [ciAct, setCiAct] = useState<any>(null)   // Update 371: tot ce s-a citit de pe act -> fișa de cazare precompletată
@@ -269,6 +272,7 @@ export default function CalendarPage() {
       setRezAll(((r as any) || []).filter((x:any) => x.camera_semnalata !== 'NEALOCAT'))
       // cursurile pentru rezervarile in valuta (sumele din Calendar / calculator se arata in lei) -> redesenare cand sosesc
       if (((r as any) || []).some(eValuta)) laLei(r as any).then(() => setCursGata(x => x + 1))
+      setVersFara(v => v + 1)
       clearTimeout(bail)
     }catch(err){console.error('[calendar load]',err);clearTimeout(bail);setLoadError(true)}
     setLoading(false)
@@ -805,6 +809,8 @@ export default function CalendarPage() {
           </div>
         )
       })()}
+      {/* Update 389: rezervările scoase de pe orice apartament (invizibile în grilă) - aici se găsesc și se pun înapoi */}
+      <FaraApartamentPanel apts={apts} onAlocat={load} onDeschide={id=>setEditId(id)} semnal={versFara}/>
       <NealocatePanel apts={apts} onAlocat={load}/>
 
       {/* ── Layout ── */}
