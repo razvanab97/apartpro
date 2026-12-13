@@ -11,10 +11,13 @@ import { citesteMrz, cnpValid } from '@/lib/actIdentitate'
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY ?? ''
 const URL_AI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/chat/completions'
-// modelele de vedere (proba reală: gpt-5 nu e pe cont; pe rotirea bună gpt-4o a citit rândul MRZ perfect, gpt-4.1 aproape):
-// fiecare pas important se citește cu AMBELE, iar verificarea fără AI alege; OPENAI_ACT_MODEL (dacă e setat) vine primul
-const MODELE = [process.env.OPENAI_ACT_MODEL, 'gpt-4o', 'gpt-4.1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)
-const DOUA = MODELE.slice(0, 2)
+// modelele (probe pe buletinul real, 13.12.2026): gpt-5.1 / gpt-5.2 citesc actul complet corect (CNP, serie, nume, localitate
+// cu diacritice) dar încet; gpt-4.1-mini citește repede rândul MRZ valid pe rotirea bună; gpt-5, gpt-5-mini, o3, o4-mini sunt
+// retrase pe cont. Pașii rapizi (este act? / MRZ pe 4 rotiri) cu modelele rapide, citirile complete cu modelul bun.
+const RAPID = process.env.OPENAI_ACT_MODEL_RAPID || 'gpt-4.1-mini'
+const MODELE_MRZ = [RAPID, 'gpt-4o'].filter((x, i, a) => a.indexOf(x) === i)
+// citirea completă: modelul bun, cu rezervă dacă e retras / indisponibil
+const MODELE = [process.env.OPENAI_ACT_MODEL, 'gpt-5.1', 'gpt-5.2', 'gpt-4o'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)
 const eRationament = (m: string) => /^(gpt-5|o\d)/.test(m)
 
 const PROMPT = `Ești operator la recepția unei pensiuni și transcrii un act de identitate (buletin / carte de identitate românească sau străină, pașaport, permis de ședere) dintr-o fotografie. Fotografia poate fi rotită (90° / 180° / 270°), înclinată, cu reflexii sau neclară — citește oricum, întorcând mental textul.
@@ -37,17 +40,23 @@ Răspunde STRICT cu JSON: {"este_act":true,"tip_act":"buletin|pasaport","rotire"
 const PROMPT_MRZ = `Imaginea conține un act de identitate. Găsește zona MRZ (rândurile lungi cu „<<<”, de obicei la baza actului) și transcrie EXACT rândurile zonei MRZ (fontul OCR-B, rândurile lungi cu „<”): fiecare rând complet, caracter cu caracter, fără spații, cu fiecare „<”. Cifra 0 și litera O, cifra 1 și litera I: scrie exact ce vezi. Fără rânduri MRZ: listă goală.
 Răspunde STRICT cu JSON: {"mrz":["…","…"]}`
 
-async function apelJson(prompt: string, b64: string, max = 900, model?: string): Promise<Record<string, unknown> & { eroare?: string; model?: string }> {
-  const trimite = (m: string) => fetch(URL_AI, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
+// panaLa = momentul (ms) după care nu mai așteptăm (al fiecărei citiri): un model lent (gpt-5.1) e întrerupt și se trece pe ultimul din listă
+async function apelJson(prompt: string, b64: string, max = 900, model?: string | string[], panaLa = 0): Promise<Record<string, unknown> & { eroare?: string; model?: string }> {
+  const trimite = (m: string, ms: number) => fetch(URL_AI, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` }, signal: AbortSignal.timeout(Math.max(3000, ms)),
     body: JSON.stringify({ model: m, response_format: { type: 'json_object' },
       ...(eRationament(m) ? { max_completion_tokens: max + 6000, reasoning_effort: 'low' } : { temperature: 0, max_tokens: max }),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}`, detail: 'high' } }] }] }),
   })
-  const lista = model ? [model] : MODELE
-  for (const m of lista) {
-    const res = await trimite(m)
-    if (!res.ok && [400, 403, 404].includes(res.status) && m !== lista[lista.length - 1]) { const t = await res.clone().text(); if (/model|does not exist|not supported|unsupported/i.test(t)) continue }
+  const lista = Array.isArray(model) ? model : model ? [model] : MODELE
+  for (let i = 0; i < lista.length; i++) {
+    const m = lista[i], ultim = i === lista.length - 1
+    // modelul lent primește timpul rămas minus ~10 s (rezerva pentru ultimul model); ultimul - tot ce a rămas
+    const ramas = panaLa ? panaLa - Date.now() : 50_000, ms = ultim ? ramas : Math.min(eRationament(m) ? 32_000 : 20_000, ramas - 10_000)
+    if (!ultim && ms < 4000) continue
+    let res: Response
+    try { res = await trimite(m, ms) } catch { if (ultim) return { eroare: 'Citirea a durat prea mult', model: m }; i = lista.length - 2; continue }
+    if (!res.ok && [400, 403, 404].includes(res.status) && !ultim) { const t = await res.clone().text(); if (/does not exist|deprecat|not found|do not have access|model_not_found/i.test(t)) continue }
     const d = await res.json().catch(() => ({}))
     if (d.error) return { eroare: d.error.message || 'Eroare AI', model: m }
     try { return { ...JSON.parse(d.choices?.[0]?.message?.content || '{}'), model: m } } catch { return { eroare: 'Răspuns AI invalid', model: m } }
@@ -74,37 +83,41 @@ const scorCitire = (r: Record<string, unknown>) => (cnpValid(String(r.cnp || '')
   + (String(r.nume_familie || '').trim() && String(r.prenume || '').trim() ? 1 : 0) + (/jud/i.test(String(r.domiciliu || '')) ? 1 : 0)
 
 // o poză care nu e act se oprește după primul pas (o cerere AI); rapid rămâne pentru compatibilitate; model = doar la probe
-export async function citesteAct(base64Data: string, o: { rapid?: boolean; depanare?: boolean; model?: string } = {}): Promise<RezultatAct> {
+// timpMs: cât poate dura toată citirea (Asistentul mai are nevoie de timp după ea, în aceeași funcție de 60 s)
+export async function citesteAct(base64Data: string, o: { rapid?: boolean; depanare?: boolean; model?: string; timpMs?: number } = {}): Promise<RezultatAct> {
   const gol = combinaCitiri([])
   if (!OPENAI_KEY) return { ...gol, eroare: 'Lipsește OPENAI_API_KEY pe server' }
   let buf: Buffer
   try { buf = await drept(Buffer.from(base64Data, 'base64')) } catch { return { ...gol, eroare: 'Poza nu se poate citi' } }
   const t0 = Date.now()
+  const panaLa = t0 + (o.timpMs || 50_000)   // toată citirea sub ~50 s (funcțiile Vercel au maxim 60)
+  const apel = (p: string, b: string, mx: number, m?: string | string[]) => apelJson(p, b, mx, m, panaLa)
   // 1. e un act?
-  const loc = await apelJson(PROMPT_LOC, await pregatita(buf, 1600), 200, o.model)
+  const loc = await apel(PROMPT_LOC, await pregatita(buf, 1600), 200, o.model || [RAPID, 'gpt-4o'])
   if (loc.eroare) return { ...gol, eroare: String(loc.eroare) }
   if (loc.este_act === false) return { ...gol, citiri: 1 }
   // 2. MRZ pe toate cele 4 rotiri; câștigă prima rotire cu MRZ valid (verificare strictă)
   const ROT = [0, 90, 180, 270]
   const rotite = await Promise.all(ROT.map(g => roteste(buf, g)))
-  const mod = o.model ? [o.model] : DOUA
+  const mod = o.model ? [o.model] : MODELE_MRZ
   const imgRot = await Promise.all(rotite.map(v => pregatita(v, 2000)))
-  const mrzToate = await Promise.all(imgRot.flatMap(b => mod.map(m => apelJson(PROMPT_MRZ, b, 400, m))))
+  const mrzToate = await Promise.all(imgRot.flatMap(b => mod.map(m => apel(PROMPT_MRZ, b, 400, m))))
   // pe fiecare rotire, cea mai bună dintre citirile modelelor
   const mrzuri = ROT.map((_, i) => { const c = mrzToate.slice(i * mod.length, (i + 1) * mod.length); return c.reduce((a, b) => (b.eroare ? 0 : scorMrz(b.mrz)) > (a.eroare ? 0 : scorMrz(a.mrz)) ? b : a) })
   const scoruri = mrzuri.map(m => m.eroare ? 0 : scorMrz(m.mrz))
   const iMrz = scoruri.indexOf(Math.max(...scoruri))
   const mrzCitit = scoruri[iMrz] > 0 ? [{ este_act: true, mrz: mrzuri[iMrz].mrz as string[] } as CitireBruta] : []
   // 3. citirile complete: pe rotirea cu MRZ valid (color + clarificată); altfel pe toate 4, câștigă cea mai coerentă
-  // citirea color cu primul model, cea clarificată cu al doilea (două priviri diferite; ce nu se potrivește rămâne gol)
-  const citeste = async (v: Buffer, clar: boolean) => apelJson(PROMPT + (clar ? '\nFotografia e alb-negru și clarificată.' : ''), await pregatita(v, 2000, clar), 900, o.model || (clar ? DOUA[DOUA.length - 1] : DOUA[0]))
+  // citirile complete cu modelul bun: color + clarificată (două priviri; ce nu se potrivește rămâne gol + „de verificat”)
+  const citeste = async (v: Buffer, clar: boolean, m?: string | string[]) => apel(PROMPT + (clar ? '\nFotografia e alb-negru și clarificată.' : ''), await pregatita(v, 2000, clar), 900, o.model || m)
   let brute: Record<string, unknown>[], rotAleasa: number | null = null
   if (mrzCitit.length) { rotAleasa = ROT[iMrz]; brute = await Promise.all([citeste(rotite[iMrz], false), citeste(rotite[iMrz], true)]) }
   else {
-    const toate = await Promise.all(rotite.map(v => citeste(v, false)))
+    // fără MRZ valid: rotirea cea mai coerentă după o citire rapidă pe fiecare, apoi cele 2 citiri bune pe ea
+    const toate = await Promise.all(rotite.map(v => citeste(v, false, [RAPID, 'gpt-4o'])))
     const sc = toate.map(r => r.eroare ? -1 : scorCitire(r)), best = sc.indexOf(Math.max(...sc))
     rotAleasa = ROT[best]
-    brute = [toate[best], await citeste(rotite[best], true)]
+    brute = await Promise.all([citeste(rotite[best], false), citeste(rotite[best], true)])
   }
   const brut = brute.filter(r => !r.eroare).map(j => ({ ...j, nume: `${j.prenume || ''} ${j.nume_familie || ''}`.trim() } as CitireBruta))
   if (!brut.length && !mrzCitit.length) return { ...gol, eroare: String(brute[0]?.eroare || 'Eroare la citire') }

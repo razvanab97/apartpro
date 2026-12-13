@@ -799,7 +799,7 @@ export async function POST(req: NextRequest) {
   const imgs = (Array.isArray(imagini) ? imagini : []).filter((x: any) => x?.base64Data).slice(0, 6)
   // Update 383: actele de identitate atașate se citesc de sistem (poza îndreptată + clarificată, 2-3 citiri, verificare cu
   // MRZ / cifre de control) - modelul primește doar valorile verificate, nu le mai transcrie singur din poză
-  const acte = (await Promise.all(imgs.map(x => citesteAct(String(x.base64Data), { rapid: true }).catch(() => null)))).map(a => a && a.este_act && !a.eroare ? a : null)
+  const acte = (await Promise.all(imgs.map(x => citesteAct(String(x.base64Data), { rapid: true, timpMs: 35_000 }).catch(() => null)))).map(a => a && a.este_act && !a.eroare ? a : null)
   env.acte = acte.filter(Boolean) as ActVerificat[]
   const blocActe = acte.map((a, i) => a ? `\n[ACT DE IDENTITATE — imaginea ${i + 1} — CITIT ȘI VERIFICAT DE SISTEM. Folosește EXACT aceste valori; nu citi tu actul din imagine și nu completa ce lipsește:\n${textActVerificat(a)}\n]` : '').join('')
   if (imgs.length && istoric.length && istoric[istoric.length - 1].role === 'user') {
