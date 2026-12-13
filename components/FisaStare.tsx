@@ -60,6 +60,13 @@ export default function FisaStare({ rezId, activ, areGhid, onAcces }: { rezId?: 
         {(s.completata_la || s.precompletata) && <button type="button" className="rz-btn" data-fisa-vezi onClick={() => setVezi(v => !v)}>{vezi ? 'Ascunde' : 'Vezi fișa'}</button>}
         <button type="button" className="rz-btn" title={link} onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiat(true); setTimeout(() => setCopiat(false), 1500) } catch { /* */ } }}>{copiat ? '✓ Copiat' : 'Copiază linkul'}</button>
       </div>
+      {/* Update 381 (cerut direct: „să apară aici, separat, linkul cu detaliile de acces al rezervării, ca să nu-l mai căutăm”):
+          linkul personal al rezervării (fișa + datele de acces), la vedere - se poate selecta, copia sau deschide */}
+      <div data-fisa-link-url style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 9, border: '1px solid rgba(255,255,255,.1)', background: 'rgba(0,0,0,.25)', fontSize: 12.5 }}>
+        <span aria-hidden>🔗</span>
+        <span title="Linkul rezervării: fișa de cazare + datele de acces" style={{ flex: 1, minWidth: 0, fontFamily: 'ui-monospace,Menlo,monospace', color: '#9FD7FF', overflowWrap: 'anywhere', userSelect: 'all' }}>{link}</span>
+        <a href={link} target="_blank" rel="noreferrer" className="rz-btn" data-fisa-link-deschide title="Deschide linkul ca oaspete (se notează și în istoric)" style={{ padding: '5px 10px', fontSize: 12, textDecoration: 'none', whiteSpace: 'nowrap' }}>Deschide ↗</a>
+      </div>
       {vezi && (s.completata_la || s.precompletata) && (
         <div data-fisa-date style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', fontSize: 13, padding: '8px 2px 2px', borderTop: '1px solid rgba(255,255,255,.08)' }}>
           {[['Nume', `${d.nume || ''} ${d.prenume || ''}`], ['Domiciliu', [d.adresa, d.localitate, d.tara_domiciliu].filter(Boolean).join(', ')], ['CNP / act', d.cnp], ['Scop', s.completata_la ? SCOP[d.scop] || d.scop : 'de confirmat de oaspete'], ...(d.nevoi ? [['Mai are nevoie', d.nevoi]] : []),
