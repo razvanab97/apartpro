@@ -5,8 +5,9 @@ import { agregaActivitate } from '@/lib/analizaActivitate'
 import { MSG_RECENZIE_FB } from '@/lib/sugestii'
 import { cursRezervareServer, cursServer } from '@/lib/cursBnr'
 import { adaugaReamintire, citesteReamintiri, stergeReamintire } from '@/lib/reamintiri'
+import { lunaDin, lunaRand, numeLuna, aceeasiSumaSiLuna, furnizorNecitit } from '@/lib/facturaLuna'
 import { UTILITATI, filtreaza, grupeaza, type Dupa, type Grupare, type RandTotal } from '@/lib/totaluriPlati'
-import { cautaDubluri, descrieDublura, CATEGORII_FACTURA, ETICHETA_CATEGORIE, SELECT_PLATA, citestePlatiNeplatite, colDinFactura, ePlatita, etichetaPlata, nrDinNota, scadentaRand, validNr, zileIntre, plusZile as plusZileF, type RandPlata } from '@/lib/facturiPlata'
+import { cautaDubluri, descrieDublura, CATEGORII_FACTURA, ETICHETA_CATEGORIE, SELECT_PLATA, citestePlatiNeplatite, colDinFactura, colSalvare, ePlatita, etichetaPlata, nrDinNota, scadentaRand, validNr, zileIntre, plusZile as plusZileF, type RandPlata } from '@/lib/facturiPlata'
 import { fisaDinAct, precompletareCompleta, ascundeCnp } from '@/lib/fisaCazare'
 import { citesteAct } from '@/lib/citireAct'
 import { textActVerificat, type ActVerificat } from '@/lib/actCombinat'
@@ -218,6 +219,12 @@ type Card = Record<string, any>
 // acte = buletinele / pașapoartele atașate acum, citite și verificate de sistem (Update 383, lib/citireAct)
 type Env = { facturi: any[]; acte?: ActVerificat[] }
 const lista = (r: RandPlata, azi: string) => { const sc = scadentaRand(r); return { id: r.id, ce: etichetaPlata(r), valoare: Number(r.valoare), scadenta: sc, zile: sc ? zileIntre(azi, sc) : null, cu_factura: !!r.fisier_url, nr_factura: validNr(nrDinNota(r.nota)) || undefined } }
+const cardPlata = (de: RandPlata[], zi: string, avertismente: string[] = [], titlu?: string) => {
+  const total = Math.round(de.reduce((s, r) => s + Number(r.valoare), 0) * 100) / 100
+  return { tip: 'actiune', actiune: 'plata_facturi', titlu: titlu || (de.length === 1 ? 'Marchează factura plătită' : `Marchează ${de.length} facturi plătite`),
+    randuri: [...de.map(r => [`${etichetaPlata(r)}${lunaRand(r) ? ` · ${numeLuna(lunaRand(r))}` : ''}`, null, `${Number(r.valoare).toLocaleString('ro-RO')} lei · scad. ${scadentaRand(r).slice(8, 10)}.${scadentaRand(r).slice(5, 7)}`]), ['Total', null, `${total.toLocaleString('ro-RO')} lei`], ['Plătită pe', null, zi]],
+    avertismente, payload: { ids: de.map(r => r.id), data_plata: zi } }
+}
 const itemCard = (r: RandPlata, azi: string) => ({ ...lista(r, azi), fisier_url: r.fisier_url || null })
 
 async function executa(name: string, a: any, cards: Card[], env: Env = { facturi: [] }): Promise<any> {
@@ -288,10 +295,7 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       if (!de.length) return { eroare: deja.length ? 'Sunt deja marcate plătite' : 'Nu găsesc facturile — caută-le din nou' }
       const zi = ISO.test(a.data_plata || '') && a.data_plata <= azi ? a.data_plata : azi
       const total = Math.round(de.reduce((s, r) => s + Number(r.valoare), 0) * 100) / 100
-      cards.push({ tip: 'actiune', actiune: 'plata_facturi', titlu: de.length === 1 ? 'Marchează factura plătită' : `Marchează ${de.length} facturi plătite`,
-        randuri: [...de.map(r => [etichetaPlata(r), null, `${Number(r.valoare).toLocaleString('ro-RO')} lei · scad. ${scadentaRand(r).slice(8, 10)}.${scadentaRand(r).slice(5, 7)}`]), ['Total', null, `${total.toLocaleString('ro-RO')} lei`], ['Plătită pe', null, zi]],
-        avertismente: [...(deja.length ? [`${deja.length} erau deja plătite: ${deja.map(etichetaPlata).join(', ')}`] : []), ...(lipsa.length ? [`${lipsa.length} id-uri negăsite`] : [])],
-        payload: { ids: de.map(r => r.id), data_plata: zi } })
+      cards.push(cardPlata(de, zi, [...(deja.length ? [`${deja.length} erau deja plătite: ${deja.map(etichetaPlata).join(', ')}`] : []), ...(lipsa.length ? [`${lipsa.length} id-uri negăsite`] : [])]))
       return { propunere_afisata: true, facturi: de.map(r => lista(r, azi)), total_lei: total }
     }
     case 'propune_factura_noua': {
@@ -309,23 +313,50 @@ async function executa(name: string, a: any, cards: Card[], env: Env = { facturi
       const valoare = Math.round((Number(a.valoare ?? ex.suma_totala) || 0) * 100) / 100
       const scadenta = ISO.test(a.scadenta || '') ? a.scadenta : ISO.test(ex.data_scadenta || '') ? ex.data_scadenta : azi
       const categorie = (CATEGORII_FACTURA as readonly string[]).includes(a.categorie) ? a.categorie : colDinFactura(ex.categorieLabel, ex.categorie)
-      const furnizor = curat(a.furnizor) || curat(ex.furnizor) || ETICHETA_CATEGORIE[categorie]
+      let furnizor = [curat(a.furnizor), curat(ex.furnizor)].find(x => x && !furnizorNecitit(x)) || ''
       const eticheta = ex.categorieLabel && ex.categorieLabel !== 'Alta cheltuiala' ? ex.categorieLabel : ETICHETA_CATEGORIE[categorie]
-      const nrF = validNr(a.nr_factura) || validNr(ex.nr_factura), perioada = curat(a.perioada) || curat(ex.perioada)
-      const platita = a.platita === true
-      const dataPlata = platita ? (ISO.test(a.data_plata || '') && a.data_plata <= azi ? a.data_plata : azi) : null
+      const nrF = validNr(a.nr_factura) || validNr(ex.nr_factura), perioada = curat(a.perioada) || curat(ex.perioada) || ''
+      // dovada de plată (captura arată „Plată …” / „Achitat”) = plătită, cu ziua plății din captură
+      const platita = a.platita === true || ex.este_dovada_plata === true
+      const dataPlata = platita ? (ISO.test(a.data_plata || '') && a.data_plata <= azi ? a.data_plata : ISO.test(ex.data_plata || '') && ex.data_plata <= azi ? ex.data_plata : azi) : null
+      const luna = lunaDin(perioada) || lunaDin(ex.perioada) || lunaDin(ex.detalii)
+      // factura EXISTENTĂ cu aceeași sumă + aceeași lună (la apartamentul spus sau, fără el, oriunde dacă e una singură):
+      // dovada de plată o marchează plătită pe ea, nu salvează a doua factură (Update 392)
+      const potrivite = valoare > 0 ? await cautaDubluri({ nr: nrF, valoare, apartament_id: apt?.id || null, scadenta: ISO.test(a.scadenta || '') ? a.scadenta : ex.data_scadenta, luna }) : []
+      // aceeași factură = același nr. de factură, sau aceeași sumă + aceeași lună; fără lună citită: sumă + scadența la ±40 de zile de plată
+      const exacte = potrivite.filter(d => aceeasiSumaSiLuna(valoare, luna, d) && (!!(nrF && nrDinNota(d.nota) === nrF) || (luna ? lunaRand(d) === luna : Math.abs(zileIntre(dataPlata || azi, scadentaRand(d) || azi)) <= 40)))
+      if (platita && exacte.length) {
+        const de = exacte.filter(d => !ePlatita(d.status))
+        if (de.length === 1) {
+          cards.push(cardPlata(de, dataPlata || azi, [`Factura există deja în sistem (${luna ? 'aceeași lună, ' : ''}aceeași sumă) — o marchez plătită, nu o salvez a doua oară`], 'Marchează plătită factura existentă'))
+          return { propunere_afisata: true, transformat_in: 'marcare plătită a facturii EXISTENTE (nu factură nouă)', factura_existenta: descrieDublura(de[0]), platita_pe: dataPlata,
+            nota: 'Spune clar: factura din captură era deja în sistem (apartament, lună, sumă, scadență) și ai pregătit marcarea ei ca plătită — utilizatorul confirmă în card.' }
+        }
+        if (!de.length) return { deja_platita: exacte.map(d => descrieDublura(d)), nota: 'Factura e deja în sistem și deja marcată plătită — nu mai propune nimic, spune-i asta.' }
+        return { eroare: `Se potrivesc mai multe facturi neplătite: ${de.map(d => descrieDublura(d)).join(' | ')} — întreabă care e`, }
+      }
+      if (!apt && exacte.length === 1) apt = apts.find(x => x.id === exacte[0].apartament_id) || null
       const av: string[] = []
       if (!valoare) av.push('Nu am citit suma — scrie-o în card')
       if (!apt) av.push(at?.conflict ? at.conflict : 'Alege apartamentul în card')
       else if (auto) av.push(`Apartament ales automat după adresa din factură (${etApt(auto)}) — verifică`)
-      if (!ISO.test(a.scadenta || '') && !ISO.test(ex.data_scadenta || '')) av.push('Nu am găsit scadența în factură — am pus azi, corecteaz-o în card')
-      const dubluri = await cautaDubluri({ nr: nrF, valoare, apartament_id: apt?.id || null, scadenta })
+      if (!platita && !ISO.test(a.scadenta || '') && !ISO.test(ex.data_scadenta || '')) av.push('Nu am găsit scadența în factură — am pus azi, corecteaz-o în card')
+      const dubluri = await cautaDubluri({ nr: nrF, valoare, apartament_id: apt?.id || null, scadenta, luna })
+      let descAnterior = ''
+      if (!furnizor && apt) {   // furnizorul nu apare în captură → cel al ultimei facturi din aceeași categorie la apartament
+        const { data: ult } = await supabase.from('cheltuieli').select('descriere').eq('apartament_id', apt.id).eq('categorie', colSalvare(categorie)).not('descriere', 'is', null).order('created_at', { ascending: false }).limit(5)
+        const prev = ((ult || []) as { descriere: string }[]).find(x => { const f = String(x.descriere).split('—').slice(1).join('—').trim(); return f && !furnizorNecitit(f) })
+        furnizor = prev ? String(prev.descriere).split('—').slice(1).join('—').trim() : ''
+        if (prev) descAnterior = String(prev.descriere)
+        if (furnizor) av.push(`Furnizorul nu apare în captură — am pus ${furnizor}, ca la facturile anterioare ale apartamentului`)
+      }
+      furnizor = furnizor || ETICHETA_CATEGORIE[categorie]
       const blocat = dubluri.length > 0
       for (const d of dubluri) av.unshift(`Există deja în sistem: ${descrieDublura(d)}`)
       cards.push({ tip: 'actiune', actiune: 'factura_noua', titlu: 'Factură nouă', blocat, editabil: true,
         randuri: [['Furnizor', null, furnizor], ...(nrF ? [['Nr. factură', null, nrF]] : []), ...(perioada ? [['Perioadă', null, perioada]] : [])],
         avertismente: av,
-        payload: { apartament_id: apt?.id || '', categorie, valoare, scadenta, platita, data_plata: dataPlata, descriere: `${eticheta} — ${furnizor}`.slice(0, 200),
+        payload: { apartament_id: apt?.id || '', categorie, valoare, scadenta, platita, data_plata: dataPlata, descriere: (descAnterior || `${eticheta} — ${furnizor}`).slice(0, 200),
           nota: `Factură ${nrF || at?.nume_fisier || 'adăugată din Asistent'} | ${perioada}`.trim().replace(/\|\s*$/, '').trim(), nr_factura: nrF, fisier_url: at?.fisier_url || null, nume_fisier: at?.nume_fisier || null } })
       return { propunere_afisata: true, apartament: apt ? etApt(apt) : null, apartament_automat: !!auto, valoare, scadenta, categorie, platita, deja_in_sistem: dubluri.map(descrieDublura), avertismente: av }
     }
@@ -781,7 +812,7 @@ const UNELTE_FACTURI = ['facturi_de_plata', 'totaluri_plati', 'cauta_facturi', '
 function sistemFacturi(env: Env) {
   const lst = env.facturi.map((f: any, i: number) => {
     const e = f.extras || {}, luni = Array.isArray(e.facturi_multiple) && e.facturi_multiple.length > 1 ? e.facturi_multiple : []
-    return `#${i + 1} „${curat(f.nume_fisier)}”: ${f.eroare ? 'NU s-a putut citi (' + curat(f.eroare).slice(0, 120) + ')' : `furnizor ${curat(e.furnizor) || '?'} (${curat(e.categorieLabel) || '?'}), suma ${e.suma_totala ?? '?'} ${e.moneda || 'RON'}, scadența ${e.data_scadenta || '?'}, emisă ${e.data_emitere || '?'}, perioada ${curat(e.perioada) || '?'}, nr. ${validNr(e.nr_factura) || '?'}, adresa ${curat(e.adresa_consum).slice(0, 120) || '?'}, apartament potrivit automat: ${curat(f.apt_sugerat_nume) || 'niciunul'}${f.conflict ? ' (' + curat(f.conflict) + ')' : ''}${luni.length ? `; ATENȚIE: ${luni.length} luni în captură — câte o propunere pentru fiecare (luna: 1…${luni.length}): ${luni.map((l: any, k: number) => `${k + 1}=${curat(l.perioada)} ${l.suma_totala}`).join(', ')}` : ''}`}${f.trimisa_acum ? ' — ATAȘATĂ ACUM' : ''}${f.deja?.length ? `\n   ⚠ EXISTĂ DEJA ÎN SISTEM: ${f.deja.join(' | ')}` : ''}`
+    return `#${i + 1} „${curat(f.nume_fisier)}”: ${f.eroare ? 'NU s-a putut citi (' + curat(f.eroare).slice(0, 120) + ')' : `furnizor ${curat(e.furnizor) || '?'} (${curat(e.categorieLabel) || '?'}), suma ${e.suma_totala ?? '?'} ${e.moneda || 'RON'}, scadența ${e.data_scadenta || '?'}, emisă ${e.data_emitere || '?'}, perioada ${curat(e.perioada) || '?'}${f.luna || lunaDin(e.perioada) ? ` (luna ${numeLuna(f.luna || lunaDin(e.perioada))})` : ''}${e.este_dovada_plata === true ? `, DOVADĂ DE PLATĂ (plătită pe ${e.data_plata || '?'})` : ''}, nr. ${validNr(e.nr_factura) || '?'}, adresa ${curat(e.adresa_consum).slice(0, 120) || '?'}, apartament potrivit automat: ${curat(f.apt_sugerat_nume) || 'niciunul'}${f.conflict ? ' (' + curat(f.conflict) + ')' : ''}${luni.length ? `; ATENȚIE: ${luni.length} luni în captură — câte o propunere pentru fiecare (luna: 1…${luni.length}): ${luni.map((l: any, k: number) => `${k + 1}=${curat(l.perioada)} ${l.suma_totala}`).join(', ')}` : ''}`}${f.trimisa_acum ? ' — ATAȘATĂ ACUM' : ''}${f.deja?.length ? `\n   ⚠ EXISTĂ DEJA ÎN SISTEM: ${f.deja.join(' | ')}` : ''}${f.plata_pentru ? `\n   → E DOVADA DE PLATĂ A FACTURII EXISTENTE (id ${f.plata_pentru}): apelează propune_plata_facturi cu acest id și data_plata ${e.data_plata || 'azi'} — NU propune_factura_noua` : ''}`
   }).join('\n')
   return `
 
@@ -794,6 +825,7 @@ F4. Reamintirile la scadență sunt AUTOMATE pentru orice factură de plată (di
 F6. Dacă utilizatorul cere totuși o REZERVARE (ex. „rezervare L88 - 1 noapte - 2 oaspeți - 120 RON, azi”), NU face task: folosește propune_rezervare_noua (are nevoie de numele clientului — dacă lipsește, întreabă-l scurt) sau propune_rezervare_temporara dacă e limitată în timp („4 ore”, „ține-o”, „până plătește”).
 F7. Dacă o imagine atașată NU e o factură (buletin / carte de identitate, pașaport, captură Airbnb / Booking, mesajul unui oaspete) — o vezi direct în mesaj — NU o propui ca factură (nici cu propune_factura_noua, chiar dacă la FACTURI ATAȘATE apare citită ciudat sau cu eroare) și o folosești ca la rezervări: din buletin numele complet (Nume + Prenume, ex. „POPESCU ANA-MARIA” → „Popescu Ana-Maria”), din captură numele, datele, suma. Numele clientului nu e niciodată „necunoscut”: îl citești din document sau întrebi.
 F8. TOTALURI („cât am plătit azi / ieri / luna asta”, „totalul”, „per apartament”, „pe categorii / furnizori / zile”, „cât am de plătit pe fiecare apartament”) → totaluri_plati, NU cauta_facturi și nu aduna tu. „Plătit azi” = dupa plata (ziua plății, nu scadența); „ce am adăugat / introdus azi” = dupa adaugare; „de plată / scade” = dupa scadenta + status de_plata. Grupare după cum cere: „per apartament” = apartament, „pe categorii / tipuri” = categorie, „pe furnizori” = furnizor, „pe zile” = zi; fără precizare = total (și spune pe scurt compoziția din pe_categorii). „Utilități” = categorii utilitati (asociație, E.ON, internet, Salubris); „toate” fără alt cuvânt = toate categoriile. Dacă întrebarea următoare schimbă doar gruparea sau filtrul („la toate apartamentele”, „și per apartament”), păstrează perioada și criteriul din întrebarea anterioară. Răspunsul: întâi totalul (sumă + câte plăți), apoi lista grupurilor, câte un rând „• Grup — sumă lei (N)”. Dacă nu e nimic, spune criteriul folosit (ex. „nimic plătit azi după ziua plății”) și propune alt criteriu (ex. după ziua adăugării).
+F9. LUNA DECIDE. O factură de asociație / întreținere / utilități e identificată de apartament + LUNA facturată + sumă. Luna scrisă în captură („Cheltuiala august 2026”) e luna facturii — nu luna emiterii sau a plății. Aceeași sumă în altă lună = altă factură; nu confunda lunile între ele și numește mereu luna când vorbești de o factură („Urbica august 2026, 501,78 lei”). O captură care arată o PLATĂ („Plată cheltuieli…”, „Achitat”) a unei facturi deja în sistem = o marchezi plătită (propune_plata_facturi pe factura existentă, data plății din captură), nu salvezi o factură nouă. propune_factura_noua face oricum singur această verificare: dacă întoarce transformat_in, spune-i asta clar. Dacă utilizatorul te corectează, reia de la datele din sistem (cauta_facturi pe apartament) și verifică luna și suma înainte să răspunzi.
 F5. Sumele în lei cu separator de mii, datele ca „16 nov.”. Nu inventa facturi, sume sau scadențe — doar din unelte / din factură.
 FACTURI ATAȘATE ÎN CONVERSAȚIE:
 ${lst || '(niciuna)'}`
@@ -823,9 +855,13 @@ export async function POST(req: NextRequest) {
   if (context?.mod === 'facturi') await Promise.all(env.facturi.map(async (f: any) => {
     if (!f?.trimisa_acum || f.eroare || !f.extras) return
     const e = f.extras
-    const d = await cautaDubluri({ nr: e.nr_factura, valoare: Number(e.suma_totala) || 0, apartament_id: f.apt_sugerat || null, scadenta: e.data_scadenta }).catch(() => [])
+    f.luna = lunaDin(e.perioada) || lunaDin(e.detalii)
+    const d = await cautaDubluri({ nr: e.nr_factura, valoare: Number(e.suma_totala) || 0, apartament_id: f.apt_sugerat || null, scadenta: e.data_scadenta, luna: f.luna }).catch(() => [])
     if (!d.length) return
     f.deja = d.map(descrieDublura)
+    // dovadă de plată pentru o factură existentă neplătită → modelul o marchează plătită (propune_plata_facturi), nu o salvează din nou
+    const neplatite = d.filter(r => !ePlatita(r.status))
+    if (e.este_dovada_plata === true && neplatite.length === 1) f.plata_pentru = neplatite[0].id
     const azi = aziRO()
     cardsDubluri.push({ tip: 'facturi', titlu: `Deja în sistem: ${curat(f.nume_fisier).slice(0, 40)}`, dublura: true, items: d.map(r => itemCard(r, azi)), platite: d.filter(r => ePlatita(r.status)).map(r => r.id) })
   }))

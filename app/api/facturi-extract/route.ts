@@ -15,7 +15,7 @@ const FURNIZORI: Record<string, string[]> = {
   // chiria facturata de proprietar (ex. VMD Investment la Urban Oasis / Mint Loft, cerut direct: „factura de la VMD se pune
   // în locul chiriei”); VMD refactureaza uneori si utilitati - atunci tipul serviciului le numeste si merge la Asociație
   'Chirie':         ['chirie','inchiriere','închiriere','contravaloare folosinta'],
-  'Asociatie':      ['asociatie','fond rulment','intretinere','cheltuieli comune','e-bloc','ebloc','nota de plata','kondo plus'],
+  'Asociatie':      ['asociatie','fond rulment','intretinere','cheltuieli comune','cheltuiala ','plata cheltuieli','plată cheltuieli','e-bloc','ebloc','nota de plata','kondo plus'],
   'Alta':           [],
 }
 
@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
    - Pentru URBICA ('SITUAȚIE INDIVIDUALĂ'): suma corecta este DOAR valoarea de pe randul 'Luna curentă' (ex: 'Luna curentă ... 668,97' → 668.97). NU folosi 'Total general' si NU aduna 'Restanța întreținere', 'Restanță fonduri', 'Penalizări' sau 'Fond reparații'/'Fond rulment'/'Fond modernizare lift'. Pune aceeasi valoare si in "suma_luna_curenta".
    - Pentru Royal (aplicatie mobila, Bl. R7): e un screenshot cu lista de cheltuieli individuale grupate pe luna (Salubris, ApaVital, Administratie, Cheltuieli statie de pompare etc), fiecare cu status 'Neachitata' si o suma. Screenshot-ul poate arata MAI MULTE luni deodata (grupate sub un titlu de luna, ex. 'Iunie 2026', 'Mai 2026') - CITESTE TOATE lunile vizibile in imagine, nu doar prima de sus. Pentru FIECARE luna: suma_totala = suma valorilor mari (NU sumele mici rosii de 'restanta' de sub fiecare, alea sunt penalizari separate deja incluse in valoarea mare) ale TUTUROR liniilor din acea luna. Furnizor = 'Royal'. Adresa = apartamentul din header (ex: 'Bl. R7, sc. A, ap. 99'). nr_apartament = numarul din header. Populeaza campul "facturi_multiple" cu CATE UN OBIECT PENTRU FIECARE LUNA vizibila in imagine (chiar daca e doar una), cu perioada/suma_totala/detalii proprii fiecarei luni; campurile perioada/suma_totala/detalii de la nivelul principal al JSON-ului trebuie sa fie identice cu prima luna din facturi_multiple (compatibilitate). In "detalii" (atat la nivel principal cat si in fiecare intrare din facturi_multiple) scrie OBLIGATORIU calculul exact, verificat, cu fiecare linie si suma ei si rezultatul final, ca sa poata fi verificat manual, ex: "Salubris 38.1 + ApaVital 146.78 + Administratie 156.15 + Cheltuieli statie de pompare 10.49 = 351.52 RON (Iunie 2026)".
    - NU folosi 'Sold de plata', 'Total de achitat', 'Rest de plata' care includ restante
+2b. CAPTURI DIN PORTALURI DE ASOCIATIE / INTRETINERE (ex. Urbica online: tabel 'Descriere | Dată emitere | Valoare' cu randuri 'Cheltuiala <luna> <an>' si 'Plată cheltuieli cu CI …'): perioada = EXACT luna din 'Cheltuiala <luna> <an>' (ex. 'august 2026' - NU luna din data emiterii sau a platii), suma_totala = valoarea acelui rand, data_emitere = data de pe randul 'Cheltuiala', tip_serviciu = 'intretinere asociatie'. Daca exista si un rand 'Plată …' cu aceeasi valoare: este_dovada_plata = true, data_plata = data acelui rand. Furnizorul: doar daca scrie in imagine (ex. logo/nume Urbica), altfel null - NU inventa si NU pune 'Alte'. Scadenta: doar daca scrie, altfel null.
 3. Data scadentei (termenul limita de plata, format YYYY-MM-DD) - cauta 'Data scadenta', 'Termen plata', 'Data limita'
 4. Data emiterii facturii (format YYYY-MM-DD) - cauta 'Data emitere', 'Data facturii', 'Emisa la'
 5. Perioada facturata - pentru URBICA, luna facturata scrie de obicei chiar in TITLUL/antetul documentului (nu doar in corpul facturii) - verifica intai acolo daca in corpul facturii nu e clar.
@@ -72,6 +73,8 @@ Raspunde DOAR cu JSON valid, fara explicatii, fara markdown:
   "adresa_titular": "adresa titularului daca e diferita",
   "titular": "numele titularului",
   "detalii": "orice info relevant",
+  "este_dovada_plata": "true DOAR daca imaginea arata ca suma a fost PLATITA (rand/chitanta 'Plată …', 'Achitat', 'Plătit', 'Plata efectuata', confirmare de plata); altfel false",
+  "data_plata": "YYYY-MM-DD - data platii din imagine, doar daca este_dovada_plata, altfel null",
   "facturi_multiple": [
     { "perioada": "ex: Iunie 2026", "suma_totala": 123.45, "detalii": "calculul exact linie cu linie" }
   ]

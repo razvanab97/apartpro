@@ -6,6 +6,7 @@
 // altfel de plată; `data` = scadența (așa o salvează și /facturi); `fisier_url` = factura atașată (bucket „Facturi”).
 import { supabase } from '@/lib/supabase'
 import { adaugaInbox } from '@/lib/reamintiri'
+import { lunaRand, numeLuna } from '@/lib/facturaLuna'
 
 export const ETICHETA_CATEGORIE: Record<string, string> = {
   chirie: 'Chirie', asociatie: 'Asociație', eon_curent: 'E.ON Energie', eon_gaz: 'E.ON Gaz', eon_duo: 'E.ON DUO',
@@ -158,7 +159,9 @@ export async function livreazaScadente(origin: string, o: { simulare?: boolean }
 // (Internet / Chirie puse automat) NU e dublura - de ea se leaga factura noua.
 export type Dublura = RandPlata & { data_plata?: string | null; motiv: string }
 const nrCurat = (s: any) => validNr(s).replace(/\s+/g, '')
-export async function cautaDubluri(f: { nr?: string | null; valoare?: number | null; apartament_id?: string | null; scadenta?: string | null }): Promise<Dublura[]> {
+// luna (YYYY-MM, Update 392): aceeași sumă în ALTĂ lună nu e dublură (ex. Urbica august vs. septembrie); fără apartament,
+// se caută după sumă + lună la toate apartamentele (doar când luna e cunoscută - altfel suma singură e prea slabă)
+export async function cautaDubluri(f: { nr?: string | null; valoare?: number | null; apartament_id?: string | null; scadenta?: string | null; luna?: string | null }): Promise<Dublura[]> {
   const nr = nrCurat(f.nr), v = Math.round((Number(f.valoare) || 0) * 100) / 100, apt = f.apartament_id || null
   const gasite = new Map<string, Dublura>()
   const sel = SELECT_PLATA + ',data_plata'
@@ -169,16 +172,22 @@ export async function cautaDubluri(f: { nr?: string | null; valoare?: number | n
     for (const r of (data || []) as any[]) if (nrDinNota(r.nota) === nr && ((apt && r.apartament_id === apt) || (v > 0 && Math.abs(Number(r.valoare) - v) < 0.01)))
       gasite.set(r.id, { ...r, motiv: 'același număr de factură' })
   }
-  if (apt && v > 0) {
-    let q = supabase.from('cheltuieli').select(sel).eq('apartament_id', apt).gte('valoare', v - 0.01).lte('valoare', v + 0.01).or('fisier_url.not.is.null,nota.ilike.Factur*').limit(10)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(f.scadenta || '')) q = q.gte('data', plusZile(f.scadenta!, -40)).lte('data', plusZile(f.scadenta!, 40))
+  const luna = f.luna || null
+  if (v > 0 && (apt || luna)) {
+    let q = supabase.from('cheltuieli').select(sel).gte('valoare', v - 0.01).lte('valoare', v + 0.01).or('fisier_url.not.is.null,nota.ilike.Factur*').limit(apt ? 10 : 30)
+    if (apt) q = q.eq('apartament_id', apt)
+    // cu luna cunoscută nu mai limităm la ±40 de zile de scadență: scadența citită poate lipsi (atunci e „azi”)
+    if (!luna && /^\d{4}-\d{2}-\d{2}$/.test(f.scadenta || '')) q = q.gte('data', plusZile(f.scadenta!, -40)).lte('data', plusZile(f.scadenta!, 40))
     const { data } = await q
     for (const r of (data || []) as any[]) {
-      const nrVechi = nrDinNota(r.nota)
+      const nrVechi = nrDinNota(r.nota), lr = lunaRand(r)
       if (gasite.has(r.id) || (nr && nrVechi && nrVechi !== nr)) continue   // ambele cu numar si diferite -> facturi diferite
-      gasite.set(r.id, { ...r, motiv: 'aceeași sumă la același apartament, în aceeași perioadă' })
+      if (luna && lr && lr !== luna) continue   // aceeasi suma, alta luna -> alta factura
+      if (!apt && lr !== luna) continue         // fara apartament: doar luna confirmata
+      if (!lr && /^\d{4}-\d{2}-\d{2}$/.test(f.scadenta || '') && Math.abs(zileIntre(f.scadenta!, scadentaRand(r) || f.scadenta!)) > 40) continue   // rand fara luna: doar in jurul scadentei
+      gasite.set(r.id, { ...r, motiv: luna && lr === luna ? `aceeași sumă, aceeași lună (${numeLuna(luna)})${apt ? ', același apartament' : ''}` : 'aceeași sumă la același apartament, în aceeași perioadă' })
     }
   }
   return Array.from(gasite.values())
 }
-export const descrieDublura = (d: Dublura) => `${etichetaPlata(d)} — ${lei(Number(d.valoare))} lei, scadența ${ziScurt(scadentaRand(d))}, ${ePlatita(d.status) ? `plătită${d.data_plata ? ' pe ' + ziScurt(String(d.data_plata)) : ''}` : 'de plată'}${nrDinNota(d.nota) ? `, nr. ${nrDinNota(d.nota)}` : ''} (${d.motiv})`
+export const descrieDublura = (d: Dublura) => `${etichetaPlata(d)} — ${lei(Number(d.valoare))} lei${lunaRand(d) ? `, luna ${numeLuna(lunaRand(d))}` : ''}, scadența ${ziScurt(scadentaRand(d))}, ${ePlatita(d.status) ? `plătită${d.data_plata ? ' pe ' + ziScurt(String(d.data_plata)) : ''}` : 'de plată'}${nrDinNota(d.nota) ? `, nr. ${nrDinNota(d.nota)}` : ''} (${d.motiv})`

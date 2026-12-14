@@ -12,6 +12,7 @@ import { majuscule } from '@/lib/actIdentitate'
 import PragZilnic from '@/components/PragZilnic'
 import { pregatesteCaptura, miniatura, MAX_CAPTURI, type Captura } from '@/lib/capturiScan'
 import { doarPagina1Furnizor, doarPrimaPagina } from '@/lib/pdfPrimaPagina'
+import { lunaRand } from '@/lib/facturaLuna'
 import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, ETICHETA_DUO, colSalvare, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
 import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet, Clock } from 'lucide-react'
 import { verificaPeriodic } from '@/lib/verificarePeriodica'
@@ -103,7 +104,7 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.scadenta || '')) throw new Error('Alege scadența')
     // reverificat la confirmare (apartamentul / suma se pot schimba in card): o factura existenta nu se salveaza a doua oara
     if (!fortat) {
-      const d = await cautaDubluri({ nr: p.nr_factura, valoare, apartament_id: p.apartament_id, scadenta: p.scadenta })
+      const d = await cautaDubluri({ nr: p.nr_factura, valoare, apartament_id: p.apartament_id, scadenta: p.scadenta, luna: lunaRand({ nota: p.nota }) })
       if (d.length) throw Object.assign(new Error(`Factura există deja în sistem: ${descrieDublura(d[0])}${d.length > 1 ? ` (+${d.length - 1})` : ''}. Dacă e totuși alta, apasă „Confirmă oricum”.`), { blocat: true })
     }
     // E.ON DUO se salveaza la E.ON Energie, cu „E.ON DUO” in descriere; schimbata in card din/spre DUO -> eticheta urmeaza alegerea
