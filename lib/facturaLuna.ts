@@ -36,3 +36,24 @@ export const aceeasiSumaSiLuna = (valoare: number, luna: string | null, r: { val
 }
 // furnizorul nu s-a citit („Alte”, „Necunoscut”, gol) → îl luăm din ultima factură a apartamentului din aceeași categorie
 export const furnizorNecitit = (f?: string | null) => !String(f || '').trim() || /^(alte?|alta( cheltuiala)?|necunoscut|nespecificat|\?|-)$/i.test(fara(String(f)).trim())
+// dovada de plată din rândurile tabelului citite din captură (Update 393: modelul de citire vedea rândul „Plată cheltuieli cu
+// CI … 14 decembrie 2026 … 501,78”, dar nu bifa singur „dovadă de plată” - acum decide codul): un rând care începe cu
+// Plată / Plata / Achitat / Încasare / Chitanță, cu aceeași valoare (±0,01) → plătită, cu data rândului
+export type RandTabel = { descriere?: string | null; data?: string | null; valoare?: number | string | null }
+const LUNA_NR: Record<string, number> = { ianuarie: 1, februarie: 2, martie: 3, aprilie: 4, mai: 5, iunie: 6, iulie: 7, august: 8, septembrie: 9, octombrie: 10, noiembrie: 11, decembrie: 12 }
+export function dataIso(t?: string | null): string | null {
+  const s = fara(String(t || '')).trim()
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  m = /\b(\d{1,2})[./-](\d{1,2})[./-](20\d\d)\b/.exec(s)
+  if (m && +m[2] >= 1 && +m[2] <= 12) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+  m = /\b(\d{1,2})\s+([a-z]+)\.?\s+(20\d\d)\b/.exec(s)
+  const l = m ? LUNA_NR[m[2]] || Object.entries(LUNA_NR).find(([k]) => m![2].length >= 3 && k.startsWith(m![2]))?.[1] : undefined
+  return m && l ? `${m[3]}-${String(l).padStart(2, '0')}-${m[1].padStart(2, '0')}` : null
+}
+const sumaNr = (v: unknown) => { if (typeof v === 'number') return v; const t = String(v ?? '').replace(/[^\d.,-]/g, ''); const n = parseFloat(t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); return isFinite(n) ? n : NaN }
+export function dovadaPlata(randuri: unknown, suma: number): { data_plata: string | null } | null {
+  if (!Array.isArray(randuri) || !(suma > 0)) return null
+  const r = (randuri as RandTabel[]).find(x => x && /^\s*(pl[aă]t[aăi]|achitat|[iî]ncasare|chitan[tț][aă])/i.test(String(x.descriere || '')) && Math.abs(sumaNr(x.valoare) - suma) < 0.01)
+  return r ? { data_plata: dataIso(r.data) } : null
+}

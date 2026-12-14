@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { dovadaPlata } from '@/lib/facturaLuna'
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY ?? ''
 
@@ -73,19 +74,20 @@ Raspunde DOAR cu JSON valid, fara explicatii, fara markdown:
   "adresa_titular": "adresa titularului daca e diferita",
   "titular": "numele titularului",
   "detalii": "orice info relevant",
+  "randuri_tabel": [ { "descriere": "textul exact al randului", "data": "data de pe rand, exact cum scrie", "valoare": 123.45 } ],
   "este_dovada_plata": "true DOAR daca imaginea arata ca suma a fost PLATITA (rand/chitanta 'Plată …', 'Achitat', 'Plătit', 'Plata efectuata', confirmare de plata); altfel false",
   "data_plata": "YYYY-MM-DD - data platii din imagine, doar daca este_dovada_plata, altfel null",
   "facturi_multiple": [
     { "perioada": "ex: Iunie 2026", "suma_totala": 123.45, "detalii": "calculul exact linie cu linie" }
   ]
 }
-Campul "facturi_multiple" e relevant DOAR pentru Royal cu mai multe luni intr-un screenshot (vezi punctul 2) - pentru orice alta factura normala (o singura suma), lasa-l ca array gol [].`
+Campul "randuri_tabel": la capturi cu un TABEL de randuri (portal asociatie, extras, istoric plati), copiaza TOATE randurile vizibile, inclusiv randurile 'Plată …' / 'Achitat'; altfel []. Campul "facturi_multiple" e relevant DOAR pentru Royal cu mai multe luni intr-un screenshot (vezi punctul 2) - pentru orice alta factura normala (o singura suma), lasa-l ca array gol [].`
 
     const filePart = isImage
       ? { type: 'image_url', image_url: { url: `data:${mediaType};base64,${base64Data}` } }
       : { type: 'file', file: { filename: filename || 'factura.pdf', file_data: `data:${mediaType};base64,${base64Data}` } }
 
-    const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+    const openaiRes = await fetch((process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -140,6 +142,11 @@ Campul "facturi_multiple" e relevant DOAR pentru Royal cu mai multe luni intr-un
     if (!multiLuni && lunaCurenta !== null && lunaCurenta > 0) {
       parsed.suma_totala = lunaCurenta
     }
+
+    // dovada de plata decisa de cod din randurile tabelului (modelul vede randul „Plată …”, dar nu bifeaza mereu singur)
+    const dov = dovadaPlata(parsed.randuri_tabel, Number(parsed.suma_totala) || 0)
+    if (dov) { parsed.este_dovada_plata = true; if (dov.data_plata) parsed.data_plata = dov.data_plata }
+    else if (parsed.este_dovada_plata !== true) parsed.este_dovada_plata = false
 
     // Detectare categorie dupa furnizor + tip_serviciu + filename
     const textLower = ((parsed.furnizor || '') + ' ' + (parsed.tip_serviciu || '') + ' ' + (filename || '')).toLowerCase()
