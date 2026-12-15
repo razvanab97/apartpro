@@ -11,7 +11,7 @@ import DublareRezervare from '@/components/DublareRezervare'
 import DocumentConfirmare from '@/components/DocumentConfirmare'
 import ProformaOblio from '@/components/ProformaOblio'
 import { MONEDE_REZ, CAMPURI_BANI, cursAzi } from '@/lib/moneda'
-import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
+import { salveazaRezervare, cuCanal, payloadRezervare, validareRezervare, inAsteptare, SELECT_REZERVARE } from '@/lib/rezervareEdit'
 import { evenimente, sursaText, type IntrareIstoric, type Eveniment } from '@/lib/istoricRezervare'
 import { stadiu as stadiuLink, ETAPA_TEXT, TIP_TEXT, eCopiere, type Vizite } from '@/lib/fisaVizite'
 import IdentitateOaspete from '@/components/IdentitateOaspete'
@@ -179,6 +179,9 @@ export type TabRez = 'rezervare' | 'bani' | 'factura' | 'whatsapp' | 'istoric'
 // alte pagini deschid fereastra direct pe un tab (ex. „Completează” factura): dupa deschidere
 export const deschideTabRezervare = (t: TabRez) => window.dispatchEvent(new CustomEvent('rz:tab', { detail: t }))
 const candIst = (la: string) => new Date(la).toLocaleString('ro-RO', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })
+
+// valoarea din lista Apartament pentru „⏸ În așteptare — fără apartament” (Update 393)
+const IN_ASTEPTARE = '__in_asteptare'
 
 export default function RezervareModal({ open, editing, setEditing, apartamente, onAptChange, recalcComisionPlatforma, calcul, saving, onSave, onClose, onReload, extra }: Props) {
   const totalCosturi = COSTURI.reduce((s, [k]) => s + (Number(editing?.[k]) || 0), 0)
@@ -703,10 +706,20 @@ export default function RezervareModal({ open, editing, setEditing, apartamente,
               <div className="rz-grid">
                 <div>
                   <Label>Apartament *</Label>
-                  <select value={editing.apartament_id || ''} onChange={e => onAptChange(e.target.value)}>
+                  <select data-apt-select value={editing.apartament_id || (inAsteptare(editing) ? IN_ASTEPTARE : '')} onChange={e => {
+                    const v = e.target.value
+                    if (v === IN_ASTEPTARE) setEditing((p: typeof editing) => ({ ...p, apartament_id: '', proprietar_id: '', _in_asteptare: true }))
+                    else { onAptChange(v); setEditing((p: typeof editing) => ({ ...p, _in_asteptare: false })) }
+                  }}>
                     <option value="">— Selectează —</option>
+                    <option value={IN_ASTEPTARE}>⏸ În așteptare — fără apartament (o pun mai târziu)</option>
                     {apartamente.map(a => <option key={a.id} value={a.id}>{(a as any).nota ? `${(a as any).nota} · ${a.nume}` : a.nume}</option>)}
                   </select>
+                  {!editing.apartament_id && inAsteptare(editing) && (
+                    <div data-apt-asteptare style={{ fontSize: 11, color: C.faint, marginTop: 5, lineHeight: 1.4 }}>
+                      Rezervarea rămâne în „Rezervări fără apartament”, sus în Calendar — de acolo o pui pe un apartament liber când știi unde.
+                    </div>
+                  )}
                 </div>
                 <div>
                   <Label>Canal</Label>

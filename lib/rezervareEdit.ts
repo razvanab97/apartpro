@@ -33,10 +33,17 @@ export function decont(editing: any, apartamente: Apartament[]) {
   return apt ? calculeazaDecont(editing, apt) : null
 }
 
+// fără apartament, deliberat: ales „⏸ În așteptare” (true), sau o rezervare deja salvată fără apartament la care lista n-a
+// fost atinsă (undefined + id). „— Selectează —” ales în listă pune false -> blocat, ca în Update 389 (scoasă din greșeală).
+export const inAsteptare = (e: { id?: string | null; status_rezervare?: string | null; _in_asteptare?: boolean }) =>
+  e.status_rezervare !== 'anulata' && (e._in_asteptare === true || (e._in_asteptare === undefined && !!e.id))
+
 export function validareRezervare(editing: any): string | null {
   if (!editing.nume_client) return 'Completează numele clientului'
   // Update 389 (raportat direct: două rezervări „pierdute” - scoase de pe orice apartament, deci invizibile în calendar)
-  if (!editing.apartament_id && editing.status_rezervare !== 'anulata') return 'Alege apartamentul — fără apartament rezervarea nu mai apare în calendar'
+  // Update 393 (cerut direct: „să putem scoate rezervarea de pe apartament și să rămână în aer, ca ulterior s-o asociem altui
+  // apartament”): fără apartament se poate salva DOAR ales deliberat („⏸ În așteptare”) -> apare în „Rezervări fără apartament”
+  if (!editing.apartament_id && editing.status_rezervare !== 'anulata' && !inAsteptare(editing)) return 'Alege apartamentul sau „⏸ În așteptare — fără apartament” (o pui mai târziu din calendar)'
   if (!editing.data_checkin || !editing.data_checkout) return 'Completează datele'
   if (editing.data_checkout < editing.data_checkin) return 'Data checkout nu poate fi înainte de check-in'
   // rezervare de zi (check-out în aceeași zi): orele de stat la locație sunt obligatorii
@@ -98,7 +105,7 @@ export function payloadRezervare(editing: any, apartamente: Apartament[]) {
   // orele de stat la locație (coloane noi): trimise doar dacă sunt puse sau există deja în rând, ca fără migrare să nu blocheze
   // (fără coloane, scrieRezervare le mută în observații)
   for (const k of ['ora_checkin', 'ora_checkout']) if (k in editing) payload[k] = HH.test(String(editing[k] || '').slice(0, 5)) ? String(editing[k]).slice(0, 5) : null
-  for (const k of ['id', 'apartament', 'proprietar', 'nr_nopti', 'created_at', 'updated_at', 'rezervare_id']) delete payload[k]
+  for (const k of ['id', 'apartament', 'proprietar', 'nr_nopti', 'created_at', 'updated_at', 'rezervare_id', '_in_asteptare']) delete payload[k]
   return payload
 }
 

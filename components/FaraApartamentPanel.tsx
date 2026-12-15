@@ -70,13 +70,13 @@ export default function FaraApartamentPanel({ apts, onAlocat, onDeschide, semnal
   return (
     <div data-fara-apartament style={{ borderBottom: '1px solid rgba(248,113,113,0.3)', background: 'rgba(248,113,113,0.06)', flexShrink: 0 }}>
       <button onClick={() => setDeschis(d => !d)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 20px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
-        <span style={{ fontSize: 12, fontWeight: 800, color: '#FCA5A5' }}>⚠ Rezervări fără apartament</span>
+        <span style={{ fontSize: 12, fontWeight: 800, color: '#FCA5A5' }}>⏸ Rezervări fără apartament (în așteptare)</span>
         <span data-fara-apartament-nr style={{ fontSize: 11, fontWeight: 700, color: '#F87171', background: 'rgba(248,113,113,0.14)', padding: '1px 8px', borderRadius: 10 }}>{lista.length} — nu apar în calendar</span>
         <span style={{ marginLeft: 'auto', fontSize: 11, color: 'rgba(159,215,255,0.45)' }}>{deschis ? '▲ ascunde' : '▼ arată'}</span>
       </button>
       {deschis && (
         <div style={{ padding: '0 20px 12px', maxHeight: 360, overflowY: 'auto' }}>
-          <div style={{ fontSize: 11, color: 'rgba(159,215,255,0.5)', marginBottom: 8 }}>Rezervări confirmate care au fost scoase de pe orice apartament (de ex. „— Selectează —” ales din greșeală). Pune-le pe un apartament ca să reapară în calendar.</div>
+          <div style={{ fontSize: 11, color: 'rgba(159,215,255,0.5)', marginBottom: 8 }}>Rezervări puse „⏸ În așteptare” (fără apartament) sau scoase de pe apartament din greșeală. Alege un apartament liber și „Pune pe …” ca să apară în calendar.</div>
           {mesaj && <div data-fara-apartament-mesaj style={{ fontSize: 12, color: mesaj.startsWith('✓') ? '#4ADE80' : '#F87171', marginBottom: 8 }}>{mesaj}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {lista.map(r => {
