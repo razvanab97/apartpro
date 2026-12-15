@@ -4,6 +4,8 @@ import { liberPeNopti, nopti as noptiLista, variante, type Varianta } from '@/li
 const LUNI_C = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const ziScurta = (iso: string) => `${+iso.slice(8, 10)} ${LUNI_C[+iso.slice(5, 7) - 1]}`
 import { useEffect, useState } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
+import { trimiteCerere, pretTotal } from '@/lib/rezervareDinCalculator'
 import { supabase } from '@/lib/supabase'
 import { Modal, FormGroup, FormRow } from '@/components/ui'
 import { Calculator, X, ArrowLeftRight } from 'lucide-react'
@@ -49,6 +51,7 @@ export default function PriceCalc() {
   const [disponibile, setDisponibile] = useState<{ id: string; nota: string; nume: string }[] | null>(null)
   const [checkingDisp, setCheckingDisp] = useState(false)
   const [combinate, setCombinate] = useState<Varianta[]>([])
+  const router = useRouter(), pathname = usePathname()
 
   useEffect(() => {
     fetch('/api/curs-bnr')
@@ -87,6 +90,14 @@ export default function PriceCalc() {
       .catch(() => { if (!cancelled) setCheckingDisp(false) })
     return () => { cancelled = true }
   }, [checkin, checkout, apts])
+
+  // Update 394: apartament liber pe toată perioada -> Calendar, panoul „Rezervare nouă” completat (apartament, date, preț total)
+  function rezervaPe(aptId: string) {
+    if (!checkin || !checkout) return
+    trimiteCerere({ aptId, checkin, checkout, pret: pretTotal(total), moneda })
+    setOpen(false)
+    if (pathname !== '/calendar') router.push('/calendar')
+  }
 
   function onPickRange(a: string, b: string) {
     setCheckin(a); setCheckout(b)
@@ -153,14 +164,15 @@ export default function PriceCalc() {
                 : disponibile.length > 0
                   ? `🟢 Disponibile pentru aceste date (${disponibile.length})`
                   : '🔴 Nicio locație liberă pentru aceste date'}
+              {!checkingDisp && !!disponibile?.length && <span style={{ color: 'rgba(159,215,255,0.4)' }}> · apasă pe un apartament ca să faci rezervarea</span>}
             </div>
             {!checkingDisp && disponibile && disponibile.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {disponibile.map(a => (
-                  <span key={a.id} title={a.nume} style={{
-                    fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 6,
+                  <button key={a.id} type="button" data-calc-rezerva={a.id} title={`Rezervare nouă pe ${a.nume}, ${ziScurta(checkin)} → ${ziScurta(checkout)}`} onClick={() => rezervaPe(a.id)} style={{
+                    fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 6, cursor: 'pointer', fontFamily: 'inherit',
                     background: 'rgba(74,222,128,0.12)', border: '1px solid rgba(74,222,128,0.3)', color: '#4ADE80',
-                  }}>{a.nota || a.nume}</span>
+                  }}>{a.nota || a.nume} <span style={{ opacity: 0.75 }}>＋</span></button>
                 ))}
               </div>
             )}

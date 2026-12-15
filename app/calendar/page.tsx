@@ -16,6 +16,7 @@ import NealocatePanel from '@/components/NealocatePanel'
 import FaraApartamentPanel from '@/components/FaraApartamentPanel'
 import Unire5sdInfo from '@/components/Unire5sd'
 import { RangeCalendar } from '@/components/PriceCalc'
+import { preiaCerere, EVENIMENT as EV_REZ_CALC } from '@/lib/rezervareDinCalculator'
 import AvertismentNealocate from '@/components/AvertismentNealocate'
 import { ConnectionError } from '@/components/ui'
 import { inLei, laLei, eValuta, MONEDE_REZ } from '@/lib/moneda'
@@ -395,6 +396,24 @@ export default function CalendarPage() {
     setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
     setPanel('new')
   }
+
+  // Update 394: „Calculator preț” → apăsat pe un apartament liber pe toată perioada -> panoul „Rezervare nouă” completat
+  // (apartament, check-in/out, prețul total, moneda); luna din calendar sare pe luna check-in-ului
+  useEffect(()=>{
+    const f=()=>{
+      const c=preiaCerere(); if(!c) return
+      setYear(+c.checkin.slice(0,4)); setMonth(+c.checkin.slice(5,7)-1)
+      setHoldConvertit(null); setSaveError(null); setSaveOk(false)
+      setNewRez({ aptId:c.aptId, nume:'', telefon:'', pret:c.pret, moneda:(MONEDE_REZ as readonly string[]).includes(c.moneda)?c.moneda:'RON', checkin:c.checkin, checkout:c.checkout, cnp:'', notite:'', persoane:'' })
+      setGrup([]); setOaspete0({ oaspete:'', telefon:'' })
+      setCiPreview(null); setCiAct(null)
+      setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
+      setPanel('new')
+    }
+    const t=setTimeout(f,0)
+    window.addEventListener(EV_REZ_CALC,f)
+    return ()=>{ clearTimeout(t); window.removeEventListener(EV_REZ_CALC,f) }
+  },[])
 
   // apartamentul e ocupat pe perioada aleasa (rezervare activa care se suprapune)
   const ocupatIn=(aptId:string, ci:string, co:string)=>rezAll.some(x=>x.apartament?.id===aptId&&x.status_rezervare!=='anulata'&&x.data_checkin<co&&x.data_checkout>ci)
@@ -1255,7 +1274,8 @@ export default function CalendarPage() {
                 {/* Apartament */}
                 <div style={{ marginBottom:10 }}>
                   <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>Apartament</div>
-                  <select value={newRez.aptId} onChange={e=>setNewRez({...newRez,aptId:e.target.value})}
+                  {/* key: când apartamentele se încarcă după deschiderea panoului (venit din Calculator preț), lista reafișează apartamentul ales */}
+                  <select key={apts.length} data-rez-noua-apt value={newRez.aptId} onChange={e=>setNewRez({...newRez,aptId:e.target.value})}
                     style={{ width:'100%',background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none' }}>
                     <option value="">— Alege apartament —</option>
                     {apts.map(a=><option key={a.id} value={a.id}>{a.nota?`${a.nota} · `:''}{a.nume}</option>)}
