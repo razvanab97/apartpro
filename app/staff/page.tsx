@@ -1,6 +1,7 @@
 'use client'
 import { plecarePlanificata } from '@/lib/eliberare'
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { cheieOrdine, parseOrdine, sorteaza, textOrdine, semn, GOALA, type StareOrdine } from '@/lib/ordineCuratenie'
 import { supabase, normalizeWaPhone, aziLocal } from '@/lib/supabase'
 import { aptCuGhid, cuLinkGhid } from '@/lib/ghidLink'
 import { ConnectionError } from '@/components/ui'
@@ -51,6 +52,7 @@ export default function StaffPage() {
   const [savingProb, setSavingProb] = useState(false)
   const [distante, setDistante] = useState<Record<string,number>>({})
   const [coRamasite, setCoRamasite] = useState<{rez:any, dataCheckout:string}[]>([])
+  const [ordine, setOrdine] = useState<StareOrdine>(GOALA)  // Update 395: ordinea curățeniilor stabilită în Admin
   const [casaEntries, setCasaEntries] = useState<any[]>([])
   const [casaForm, setCasaForm] = useState<{open:boolean, tip:TipCasa, suma:string, motiv:string}>({open:false, tip:'incasare', suma:'', motiv:''})
   const [casaSaving, setCasaSaving] = useState(false)
@@ -197,6 +199,8 @@ export default function StaffPage() {
         supabase.from('rezervari').select('id,apartament_id,nume_client,telefon_client,data_checkin,data_checkout').gte('data_checkout',past2).lt('data_checkout',data).neq('status_rezervare','anulata'),
         supabase.from('curatenie_status').select('apartament_id,data,status').gte('data',past2).lt('data',data),
       ])
+      // ordinea zilei (opțională: fără ea, ordinea automată)
+      Promise.resolve(supabase.from('setari').select('valoare').eq('cheie',cheieOrdine(data)).maybeSingle()).then(({data:o})=>setOrdine(parseOrdine(o?.valoare))).catch(()=>{})
       setApts(a.data||[])
       setCheckouts(co.data||[])
       setCheckins(ci.data||[])
@@ -469,7 +473,9 @@ export default function StaffPage() {
   // O curatenie anulata (din Curatenie -> "Anuleaza") dispare complet de aici, cerut direct —
   // pana acum ramanea in lista, doar cu un badge rosu "Anulat", fara sa fie clar ca staff-ul
   // n-are ce sa mai faca acolo.
-  const deCuratat = apts.filter(a=>(coSet.has(a.id)||ramasiteMap.has(a.id))&&statusuri[a.id]?.status!=='anulat')
+  const deCuratatNesortat = apts.filter(a=>(coSet.has(a.id)||ramasiteMap.has(a.id))&&statusuri[a.id]?.status!=='anulat')
+  // Update 395: în ordinea stabilită în Admin (🔥 Urgent / ⭐ Important primele), altfel automat (check-in azi primele)
+  const deCuratat = sorteaza(deCuratatNesortat.map(a=>({ ...a, areCheckin:ciSet.has(a.id), ciDevreme:statusuri[a.id]?.ci_devreme, coTarziu:statusuri[a.id]?.co_tarziu })), ordine)
   const disponibile = apts.filter(a=>!ocpSet.has(a.id))
   const ocupateApts = apts.filter(a=>ocpSet.has(a.id))
   const nrGata = deCuratat.filter(a=>statusuri[a.id]?.status==='gata').length
@@ -669,6 +675,11 @@ export default function StaffPage() {
               <div style={{flex:1,fontSize:13,fontWeight:600,color:'#93C5FD',whiteSpace:'pre-wrap' as const}}>{mesajZi.text}</div>
             </div>
           )}
+          {deCuratat.length>1&&(
+            <div data-staff-ordine style={{padding:'10px 12px',borderRadius:12,background:'rgba(167,139,250,0.1)',border:'1px solid rgba(167,139,250,0.3)',marginBottom:10,fontSize:13,fontWeight:600,color:'#DDD6FE',lineHeight:1.5}}>
+              🧹 {textOrdine(deCuratat.map(a=>({id:a.id,nota:a.nota})), ordine)}
+            </div>
+          )}
           {deCuratat.length===0
           ? <div style={{textAlign:'center',padding:'60px 0',color:'rgba(159,215,255,0.25)',fontSize:15}}>Niciun checkout azi</div>
           : deCuratat.map((apt,idx)=>{
@@ -687,6 +698,7 @@ export default function StaffPage() {
                   style={{padding:'12px 14px',display:'flex',alignItems:'center',gap:10,cursor:'pointer',WebkitTapHighlightColor:'transparent'}}>
                   {/* Numar curatenie (X din total pe ziua asta) - cerut direct, ca sa se stie cate mai raman */}
                   <span style={{fontSize:11,fontWeight:800,fontFamily:'monospace',color:'rgba(159,215,255,0.5)',background:'rgba(255,255,255,0.05)',borderRadius:8,padding:'4px 6px',flexShrink:0,minWidth:34,textAlign:'center' as const}}>{idx+1}/{deCuratat.length}</span>
+                  {ordine.prio[apt.id]&&<span data-staff-prio style={{fontSize:10,fontWeight:800,padding:'2px 7px',borderRadius:20,flexShrink:0,color:ordine.prio[apt.id]==='urgent'?'#F87171':'#FCD34D',background:ordine.prio[apt.id]==='urgent'?'rgba(248,113,113,0.15)':'rgba(252,211,77,0.14)'}}>{semn(ordine.prio[apt.id]).trim()} {ordine.prio[apt.id]==='urgent'?'URGENT':'IMPORTANT'}</span>}
                   <span style={{fontSize:22,flexShrink:0}}>{isGata?'✅':isInceput?'🧹':'⏳'}</span>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:'flex',alignItems:'center',gap:6}}>
@@ -700,7 +712,7 @@ export default function StaffPage() {
                       {!isInceput&&!isGata&&st?.status!=='doar_lenjerie'&&<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(255,255,255,0.05)',color:'rgba(159,215,255,0.4)',border:'1px solid rgba(255,255,255,0.08)'}}>Neinceput</span>}
                       {st?.status==='doar_lenjerie'&&<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(167,139,250,0.15)',color:'#A78BFA',fontWeight:700,border:'1px solid rgba(167,139,250,0.3)'}}>Doar lenjerie</span>}
                       {ramasita&&!isGata&&(()=>{const z=Math.round((new Date(data).getTime()-new Date(ramasita.dataCheckout).getTime())/86400000);return<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(248,113,113,0.2)',color:'#FCA5A5',fontWeight:700,border:'1px solid rgba(248,113,113,0.4)'}}>{'⚠ '+(z===1?'de ieri':z===2?'de alaltaieri':`de ${z} zile`)}</span>})()}
-                      {ci&&<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(252,211,77,0.15)',color:'#FCD34D',fontWeight:700,border:'1px solid rgba(252,211,77,0.25)'}}>URGENT</span>}
+                      {ci&&<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(252,211,77,0.15)',color:'#FCD34D',fontWeight:700,border:'1px solid rgba(252,211,77,0.25)'}}>Check-in azi</span>}
                       {st?.eliberat&&(plecarePlanificata(st,data)
                         ?<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(252,211,77,0.15)',color:'#FCD34D',fontWeight:700,border:'1px solid rgba(252,211,77,0.3)'}}>{'🕐 Pleacă la '+st.eliberat_la}</span>
                         :<span style={{fontSize:10,padding:'1px 7px',borderRadius:20,background:'rgba(74,222,128,0.15)',color:'#4ADE80',fontWeight:700,border:'1px solid rgba(74,222,128,0.25)'}}>{'Eliberat'+(st.eliberat_la?' '+st.eliberat_la:'')}</span>)}

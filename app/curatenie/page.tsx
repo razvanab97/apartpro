@@ -11,6 +11,7 @@ import RaportTaxeCuratenie from '@/components/RaportTaxeCuratenie'
 import { stergeCuratenieGata } from '@/lib/taxeCuratenie'
 import { ro } from 'date-fns/locale'
 import { verificaPeriodic } from '@/lib/verificarePeriodica'
+import { cheieOrdine, parseOrdine, sorteaza, muta, comutaPrio, textOrdine, areModificari, semn, GOALA, type StareOrdine, type Prio, type ElemOrdine } from '@/lib/ordineCuratenie'
 
 function nrLen(p:number){ if(p<=2) return 1; if(p<=4) return 2; if(p<=6) return 3; return 4 }
 // nr_persoane vine aproape mereu 1 din sincronizarea automata (Airbnb/Booking nu trimit
@@ -123,6 +124,26 @@ export default function CuratenePage() {
   const [savingLenjerii, setSavingLenjerii] = useState(false)
 
   useEffect(()=>{ load(selectedDate) }, [selectedDate])
+  // Update 395: ordinea curățeniilor pe zi (🔥 Urgent / ⭐ Important / ↑ ↓), în setari - citită și de Staff
+  // ținută pe zi: la schimbarea zilei nu se vede ordinea zilei anterioare până vine cea nouă
+  const [ordineZi, setOrdineZi] = useState<{zi:string,s:StareOrdine}>({zi:'',s:GOALA})
+  const ordine = ordineZi.zi===selectedDate ? ordineZi.s : GOALA
+  const setOrdine = (s:StareOrdine)=>setOrdineZi({zi:selectedDate,s})
+  const [ordineEroare, setOrdineEroare] = useState<string|null>(null)
+  useEffect(()=>{
+    let activ=true
+    Promise.resolve(supabase.from('setari').select('valoare').eq('cheie', cheieOrdine(selectedDate)).maybeSingle())
+      .then(({data})=>{ if(activ){ setOrdineZi({zi:selectedDate,s:parseOrdine(data?.valoare)}); setOrdineEroare(null) } }).catch(()=>{})
+    return ()=>{ activ=false }
+  }, [selectedDate])
+  async function salveazaOrdine(n: StareOrdine) {
+    const inainte = ordine
+    setOrdine(n); setOrdineEroare(null)
+    const { error } = areModificari(n)
+      ? await supabase.from('setari').upsert({ cheie: cheieOrdine(selectedDate), valoare: JSON.stringify(n) }, { onConflict: 'cheie' })
+      : await supabase.from('setari').delete().eq('cheie', cheieOrdine(selectedDate))
+    if (error) { setOrdine(inainte); setOrdineEroare('Ordinea nu s-a salvat: ' + error.message) }
+  }
 
   useEffect(()=>{
     loadLenjerii()
@@ -613,7 +634,13 @@ export default function CuratenePage() {
   const aptMap:Record<string,{apt:any,coRez?:any,ciRez?:any}>={}
   co.forEach((r:any)=>{ const id=r.apartament?.id||r.id; if(!aptMap[id]) aptMap[id]={apt:r.apartament}; aptMap[id].coRez=r })
   ci.forEach((r:any)=>{ const id=r.apartament?.id||r.id; if(!aptMap[id]) aptMap[id]={apt:r.apartament}; aptMap[id].ciRez=r })
-  const locatii=Object.values(aptMap).filter(({apt})=>staffStatus[apt?.id]?.status!=='anulat')
+  const locatiiNesortate=Object.values(aptMap).filter(({apt})=>staffStatus[apt?.id]?.status!=='anulat')
+  // de curățat = cu check-out (sortate după ordinea zilei); doar check-in = la coadă, fără număr
+  type Loc=(typeof locatiiNesortate)[number]
+  const elemOrdine=(x:Loc):ElemOrdine&{x:Loc}=>({ id:x.apt?.id, nota:x.apt?.nota||x.apt?.nume, areCheckin:!!x.ciRez, ciDevreme:oraSpeciala[x.apt?.id]?.ci_devreme||staffStatus[x.apt?.id]?.ci_devreme, coTarziu:oraSpeciala[x.apt?.id]?.co_tarziu||staffStatus[x.apt?.id]?.co_tarziu, x })
+  const ordineSortata=sorteaza(locatiiNesortate.filter(l=>l.coRez&&l.apt?.id).map(elemOrdine), ordine)
+  const nrOrdine=new Map(ordineSortata.map((e,i)=>[e.id,i+1]))
+  const locatii=[...ordineSortata.map(e=>e.x), ...locatiiNesortate.filter(l=>!(l.coRez&&l.apt?.id))]
 
   async function saveLenjerii(aptId: string, nrLen: number) {
     await supabase.from('curatenie_status').upsert(
@@ -631,12 +658,14 @@ export default function CuratenePage() {
 
   function waEchipa(){
     const linii=locatii.map(({apt,ciRez})=>{
+      const nr=nrOrdine.get(apt?.id)
       const l=len[apt?.id]??(ciRez?nrLenSmart(ciRez):1)
       const aptStr=(apt?.nota?apt.nota+' - ':'')+apt?.nume
       const ciStr=ciRez?` | CI: ${ciRez.nume_client} (${estimeazaPersoane(ciRez)} pers)`:''
-      return `${aptStr}${ciStr} → ${l} lenjerii`
+      return `${nr?nr+'. ':''}${aptStr}${semn(ordine.prio[apt?.id])}${ciStr} → ${l} lenjerii`
     }).join('\n')
-    const msg=`Curatenie ${fmtDate(selectedDate)}\n\n${linii}\n\nMultumesc!`
+    const ord=textOrdine(ordineSortata, ordine)
+    const msg=`Curatenie ${fmtDate(selectedDate)}\n\n${ord?ord+'\n\n':''}${linii}\n\nMultumesc!`
     window.open('https://wa.me/40756942108?text='+encodeURIComponent(msg),'_blank')
   }
 
@@ -852,6 +881,39 @@ export default function CuratenePage() {
           )}
         </div>
 
+        {/* Update 395: ordinea de curățenie a zilei - 🔥 Urgent / ⭐ Important urcă în clasament, ↑ ↓ în cadrul grupului */}
+        {!loading&&ordineSortata.length>0&&(
+          <div data-ordine-curatenie style={{marginBottom:14,padding:'12px',borderRadius:12,background:'rgba(167,139,250,0.07)',border:'1px solid rgba(167,139,250,0.25)'}}>
+            <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
+              <span style={{fontSize:13,fontWeight:800,color:'#C4B5FD'}}>🧹 Ordinea de curățenie</span>
+              {areModificari(ordine)&&<button data-ordine-reset onClick={()=>salveazaOrdine(GOALA)} style={{marginLeft:'auto',background:'none',border:'none',color:'rgba(196,181,253,0.6)',fontSize:11,cursor:'pointer',padding:0}}>↺ ordinea automată</button>}
+            </div>
+            <div data-ordine-text style={{fontSize:12,color:'#E8F4FF',lineHeight:1.5,marginBottom:8}}>{textOrdine(ordineSortata, ordine)}</div>
+            {ordineEroare&&<div style={{fontSize:12,color:'#F87171',marginBottom:6}}>{ordineEroare}</div>}
+            <div style={{display:'flex',flexDirection:'column',gap:5}}>
+              {ordineSortata.map((e,i)=>{
+                const p=ordine.prio[e.id]
+                const vecin=(d:number)=>{ const v=ordineSortata[i+d]; return !!v&&(ordine.prio[v.id]||'')===(p||'') }
+                const bp=(k:Prio,txt:string,c:string)=>(
+                  <button data-ordine-prio={k} onClick={()=>salveazaOrdine(comutaPrio(ordine,e.id,k))} title={p===k?'Scoate':'Marchează '+txt.toLowerCase()}
+                    style={{fontSize:11,fontWeight:700,padding:'4px 8px',borderRadius:7,cursor:'pointer',border:`1px solid ${p===k?c:'rgba(159,215,255,0.15)'}`,background:p===k?`${c}26`:'transparent',color:p===k?c:'rgba(159,215,255,0.5)',whiteSpace:'nowrap' as const}}>{txt}</button>)
+                const bs=(d:-1|1,t:string)=>(
+                  <button data-ordine-muta={d} disabled={!vecin(d)} onClick={()=>salveazaOrdine(muta(ordineSortata,e.id,d,ordine))}
+                    style={{width:28,padding:'4px 0',borderRadius:7,border:'1px solid rgba(159,215,255,0.15)',background:'transparent',color:'rgba(159,215,255,0.7)',fontSize:12,cursor:vecin(d)?'pointer':'default',opacity:vecin(d)?1:0.3}}>{t}</button>)
+                return (
+                  <div key={e.id} data-ordine-rand={e.id} style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap' as const,padding:'6px 8px',borderRadius:9,background:'rgba(14,27,43,0.55)',border:`1px solid ${p==='urgent'?'rgba(248,113,113,0.4)':p==='important'?'rgba(252,211,77,0.35)':'rgba(159,215,255,0.08)'}`}}>
+                    <span style={{fontSize:13,fontWeight:800,color:'#0E1B2B',background:'#C4B5FD',borderRadius:7,minWidth:24,textAlign:'center' as const,padding:'2px 6px'}}>{i+1}</span>
+                    <span style={{fontSize:13,fontWeight:700,color:'#E8F4FF',minWidth:44}}>{e.nota}</span>
+                    <span style={{fontSize:11,color:'rgba(159,215,255,0.5)',flex:1,minWidth:90}}>{[e.areCheckin?(e.ciDevreme?`CI azi ${String(e.ciDevreme).slice(0,5)}`:'CI azi'):'fără CI azi', e.coTarziu?`CO târziu ${String(e.coTarziu).slice(0,5)}`:''].filter(Boolean).join(' · ')}</span>
+                    {bp('urgent','🔥 Urgent','#F87171')}{bp('important','⭐ Important','#FCD34D')}
+                    {bs(-1,'↑')}{bs(1,'↓')}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {loading&&<div style={{color:'rgba(159,215,255,0.4)',fontSize:14,padding:'30px',textAlign:'center'}}>Se încarcă...</div>}
 
         {!loading&&locatii.length===0&&(
@@ -876,6 +938,7 @@ export default function CuratenePage() {
 
               {/* Header: cod + nume + badge */}
               <div style={{padding:'12px 14px 6px',display:'flex',alignItems:'center',gap:8}}>
+                {nrOrdine.get(apt?.id)&&<span data-ordine-nr title="Ordinea de curățenie" style={{fontSize:12,fontWeight:800,color:'#0E1B2B',background:'#C4B5FD',borderRadius:6,padding:'2px 7px',flexShrink:0}}>{nrOrdine.get(apt?.id)}{semn(ordine.prio[apt?.id])}</span>}
                 {apt?.nota&&<span style={{fontSize:11,fontWeight:700,color:'#4DA3FF',background:'rgba(77,163,255,0.12)',padding:'3px 8px',borderRadius:6,fontFamily:'monospace',flexShrink:0}}>{apt.nota}</span>}
                 <span style={{fontSize:15,fontWeight:600,color:'#E8F4FF',flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{apt?.nume||'—'}</span>
                 <span style={{fontSize:10,fontWeight:700,padding:'3px 9px',borderRadius:20,color:col,background:`${col}18`,border:`0.5px solid ${col}40`,flexShrink:0}}>{badge}</span>
