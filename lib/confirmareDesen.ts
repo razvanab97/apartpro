@@ -8,7 +8,7 @@ export type Limba = 'ro' | 'en'
 export const T = {
   ro: {
     sub: 'CONFIRMARE REZERVARE', loc: 'IAȘI · APARTAMENTE PRIVATE', titlu: 'Rezervare confirmată', multumim: 'Vă mulțumim, ',
-    sejur: 'Sejurul dumneavoastră la AB HOMES este confirmat.', apt: 'APARTAMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
+    sejur: 'Sejurul dumneavoastră la AB HOMES este confirmat.', apt: 'APARTAMENT', aptMulti: 'APARTAMENTE', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
     dela: 'de la ', panala: 'până la ', oaspeti: (n: number) => n === 1 ? '1 oaspete' : `${n} oaspeți`, nopti: (n: number) => n === 0 ? 'rezervare de zi' : n === 1 ? '1 noapte' : `${n} nopți`,
     total: 'TOTAL SEJUR', avans: 'AVANS PLĂTIT', achitat: 'ACHITAT', rest: 'REST DE PLATĂ', integral: 'ACHITAT INTEGRAL',
     avansDe: 'AVANS DE PLĂTIT', panaScurt: 'PÂNĂ LA', panaLung: 'PÂNĂ LA DATA DE', avansDeText: 'Avans de plătit', panaText: 'până la',
@@ -19,7 +19,7 @@ export const T = {
   },
   en: {
     sub: 'BOOKING CONFIRMATION', loc: 'IAȘI · PRIVATE STAYS', titlu: 'Booking confirmed', multumim: 'Thank you, ',
-    sejur: 'Your stay at AB HOMES is confirmed.', apt: 'APARTMENT', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
+    sejur: 'Your stay at AB HOMES is confirmed.', apt: 'APARTMENT', aptMulti: 'APARTMENTS', checkin: 'CHECK-IN', checkout: 'CHECK-OUT',
     dela: 'from ', panala: 'until ', oaspeti: (n: number) => n === 1 ? '1 guest' : `${n} guests`, nopti: (n: number) => n === 0 ? 'day use' : n === 1 ? '1 night' : `${n} nights`,
     total: 'TOTAL STAY', avans: 'DEPOSIT PAID', achitat: 'PAID', rest: 'BALANCE DUE', integral: 'PAID IN FULL',
     avansDe: 'DEPOSIT DUE', panaScurt: 'BY', panaLung: 'PAYMENT DUE BY', avansDeText: 'Deposit due', panaText: 'by',
@@ -89,6 +89,8 @@ export type DateConfirmare = {
   // discount (Update 339, cerut direct: „zonă de discount, să setăm x % și să apară în confirmare în zona prețului”):
   // procentul + prețul dinainte de reducere (in moneda afisata); `total` e deja prețul cu reducere
   discount?: number; totalInitial?: number | null
+  // rezervare combinată (Update 396): apartamentele la rând, fiecare cu datele lui; ci / co = tot sejurul, total = totalul sejurului
+  parti?: { apt: string; adresa?: string; ci: string; co: string }[]
 }
 export const ziLunaScurt = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : ''
 export const ziLunaAn = (iso?: string | null) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : ''
@@ -194,9 +196,22 @@ export function deseneaza(cv: HTMLCanvasElement, d: DateConfirmare, poza: HTMLIm
     ctx.restore()
   }
   reflex(ax, ay, aw, ah, ar, ax + 40, ay + ah, 260, 'rgba(255,190,150,0.10)')
-  ctx.fillStyle = '#C7CAD6'; ctx.font = LX(400, 15); spatiat(ctx, L.apt, 127, 472, 4.6)
+  const multi = (d.parti?.length || 0) > 1
+  ctx.fillStyle = '#C7CAD6'; ctx.font = LX(400, 15); spatiat(ctx, multi ? L.aptMulti : L.apt, 127, 472, 4.6)
+  if (multi) {
+    // un rând pe apartament: numele + „04.01 → 07.01 · 3 nopți”
+    const lp = d.parti!.slice(0, 3), lat = poza ? 600 : aw - 140, fs = lp.length === 2 ? 34 : 28, pas = lp.length === 2 ? 60 : 44, y0 = lp.length === 2 ? 528 : 520
+    lp.forEach((p, i) => {
+      const y = y0 + i * pas, dt = `${ziLunaScurt(p.ci)} → ${ziLunaScurt(p.co)} · ${L.nopti(noptiIntre(p.ci, p.co))}`
+      ctx.font = LX(300, 20); const wd = ctx.measureText(dt).width
+      ctx.font = LX(400, fs); ctx.fillStyle = '#F5F5FA'; const nm = ellipsis(ctx, p.apt || '—', Math.max(120, lat - wd - 22)); ctx.fillText(nm, 125, y)
+      const wn = ctx.measureText(nm).width
+      ctx.font = LX(300, 20); ctx.fillStyle = '#E3E5EE'; ctx.fillText(dt, 125 + wn + 18, y)
+    })
+  } else {
   ctx.fillStyle = '#F5F5FA'; ctx.font = LX(400, 50); ctx.fillText(ellipsis(ctx, d.apt || '—', poza ? 560 : aw - 140), 125, 534)
-  if (d.adresa) {
+  }
+  if (d.adresa && !multi) {
     // pin de locatie (contur)
     ctx.save(); ctx.strokeStyle = '#E3E5EE'; ctx.lineWidth = 2.2; ctx.beginPath()
     ctx.arc(138, 580, 10, Math.PI * 0.82, Math.PI * 2.18); ctx.lineTo(138, 596); ctx.closePath(); ctx.stroke()

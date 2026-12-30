@@ -15,6 +15,26 @@ import { oreRezervare } from '@/lib/oreRezervare'
 import { SITE, WHATSAPP, T, codRezervare, nr, fmtBani, ziLunaAn, noptiIntre, numeSalutImplicit, incarcaFonturi, deseneaza, type Limba, type DateConfirmare } from '@/lib/confirmareDesen'
 import { faraNrApartament } from '@/lib/adresaPublica'
 import { patchDinConfirmare, numeComplet } from '@/lib/confirmareSync'
+import { combinataDin } from '@/lib/rezervareCombinata'
+
+const ziLunaScurtC = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
+// Update 396: rezervare combinată -> toate rezervările ei (același cod CB-ABH-N, neanulate), în ordinea datelor; altfel null
+const SEL_PARTE = 'id,apartament_id,data_checkin,data_checkout,valoare_bruta,suma_incasata,status_plata,avans,avans_cerut,avans_termen,status_rezervare,observatii, apartament:apartamente(id,nume,nota,adresa)'
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Parte = Record<string, any>
+async function partiCombinate(r: Parte | null | undefined): Promise<Parte[] | null> {
+  const c = combinataDin(r?.observatii); if (!c) return null
+  const { data, error } = await supabase.from('rezervari').select(SEL_PARTE).ilike('observatii', `%${c.cod}%`).neq('status_rezervare', 'anulata').order('data_checkin')
+  if (error) return null
+  const l = ((data || []) as Parte[]).filter(x => combinataDin(x.observatii)?.cod === c.cod)
+  return l.length > 1 ? l : null
+}
+// totalul / plătitul pe tot sejurul + rândurile pentru confirmare
+function dinParti(parti: Parte[]) {
+  const im = parti.map(p => implicite(p)), sum = (f: (x: ReturnType<typeof implicite>) => number) => Math.round(im.reduce((s, x) => s + f(x), 0) * 100) / 100
+  return { total: sum(x => x.totalImplicit), achitat: sum(x => x.achitatImplicit), ci: parti[0].data_checkin as string, co: parti[parti.length - 1].data_checkout as string, aptId: (parti[0].apartament?.id || parti[0].apartament_id) as string,
+    randuri: parti.map(p => ({ apt: String(p.apartament?.nume || '').trim(), adresa: faraNrApartament(p.apartament?.adresa), ci: p.data_checkin as string, co: p.data_checkout as string })) }
+}
 
 // PDF minim (o pagina, imaginea JPEG pe toata pagina, fara margini) - fara biblioteci
 function pdfDinJpeg(jpeg: Uint8Array, wPx: number, hPx: number): Blob {
@@ -48,7 +68,7 @@ function textConfirmare(d: DateConfirmare) {
     `✅ *${L.titlu}* — AB Homes Iași`, '',
     `${L.multumim}${d.prenume}!`,
     `🔖 ${L.nr.charAt(0) + L.nr.slice(1).toLowerCase()}: ${d.cod}`,
-    `🏠 ${d.apt}${d.adresa ? ` — ${d.adresa}` : ''}`,
+    ...((d.parti?.length || 0) > 1 ? d.parti!.map(p => `🏠 ${p.apt}${p.adresa ? ` — ${p.adresa}` : ''}: ${data(p.ci)} → ${data(p.co)} (${L.nopti(noptiIntre(p.ci, p.co))})`) : [`🏠 ${d.apt}${d.adresa ? ` — ${d.adresa}` : ''}`]),
     `📅 ${L.checkin}: ${data(d.ci)} · ${L.dela}${d.oraCi}`,
     `📅 ${L.checkout}: ${data(d.co)} · ${L.panala}${d.oraCo}`,
     `👥 ${L.oaspeti(d.oaspeti)} · ${L.nopti(d.ci === d.co ? 0 : noptiIntre(d.ci, d.co))}`,
@@ -71,7 +91,15 @@ export default function ConfirmareClient(props: { rezervare?: any; apt?: any; re
       .then(({ data, error }) => error || !data ? setEroare(error?.message || 'Rezervarea nu a fost găsită') : setIncarcat({ r: data, apt: (data as any).apartament }))
       .catch((e: any) => setEroare(e.message))
   }, [props.rezervare, props.rezervareId])
-  if (incarcat) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} onClose={props.onClose} onAvans={props.onAvans} onModifica={props.onModifica} />
+  // rezervare combinată: panoul se deschide după ce sunt citite și celelalte apartamente (totalul pe tot sejurul)
+  const [parti, setParti] = useState<{ id: string; l: Parte[] | null } | null>(null)
+  useEffect(() => {
+    const r = incarcat?.r; if (!r) return
+    let v = true
+    partiCombinate(r).then(l => v && setParti({ id: r.id, l })).catch(() => v && setParti({ id: r.id, l: null }))
+    return () => { v = false }
+  }, [incarcat])
+  if (incarcat && parti && parti.id === incarcat.r.id) return <ConfirmareClientPanou rezervare={incarcat.r} apt={incarcat.apt} parti={parti.l} onClose={props.onClose} onAvans={props.onAvans} onModifica={props.onModifica} />
   return (
     <div onClick={props.onClose} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(3,7,15,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderRadius: 12, background: '#0B1524', border: '1px solid rgba(159,215,255,0.14)', color: eroare ? '#F87171' : 'rgba(159,215,255,0.7)', fontSize: 13 }}>
@@ -110,12 +138,14 @@ async function pozaApartament(aptId: string) {
 export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   const { data: r, error } = await supabase.from('rezervari').select('*, apartament:apartamente(id,nume,nota,adresa)').eq('id', rezervareId).single()
   if (error || !r) throw new Error(error?.message || 'Rezervarea nu a fost găsită')
-  const apt = (r as any).apartament, aptId = apt?.id || r.apartament_id
-  const im = implicite(r)
+  const pc = await partiCombinate(r).catch(() => null), m = pc ? dinParti(pc) : null
+  const apt = (r as any).apartament, aptId = m?.aptId || apt?.id || r.apartament_id
+  const im0 = implicite(r), im = m ? { ...im0, totalImplicit: m.total, achitatImplicit: m.achitat } : im0
   const [, poza] = await Promise.all([incarcaFonturi(), aptId ? pozaApartament(aptId).then(p => incarcaImg(p.url)).catch(() => null) : Promise.resolve(null)])
   const d: DateConfirmare = {
     limba: 'ro', prenume: numeSalutImplicit(r.nume_client, r.canal), nume: String(r.nume_client || '').trim(), cod: codRezervare(r), apt: String(apt?.nume || '').trim(), adresa: faraNrApartament(apt?.adresa),
-    ci: r.data_checkin, co: r.data_checkout, oraCi: oreRezervare(r)?.de || '15:00', oraCo: oreRezervare(r)?.pana || '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
+    ci: m?.ci || r.data_checkin, co: m?.co || r.data_checkout, oraCi: oreRezervare(r)?.de || '15:00', oraCo: oreRezervare(r)?.pana || '11:00', oaspeti: Math.max(1, Number(r.nr_persoane) || 1),
+    ...(m ? { parti: m.randuri } : {}),
     total: im.totalImplicit, achitat: im.achitatImplicit, avansDePlata: im.avansDe, moneda: String(r.moneda || 'RON').toUpperCase(), totalBaza: null,
     avansTermen: im.avansDe > 0 ? im.avansTermen : null,
   }
@@ -125,10 +155,11 @@ export async function pozaConfirmareRapida(rezervareId: string): Promise<Blob> {
   try { return await blob() } catch { deseneaza(cv, d, null); return await blob() }  // poza fara CORS -> fara poza
 }
 
-function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }: { rezervare: any; apt: any; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void; onModifica?: (patch: Record<string, unknown>) => void }) {
-  const aptId = apt?.id || rezervare.apartament_id
+function ConfirmareClientPanou({ rezervare, apt, parti, onClose, onAvans, onModifica }: { rezervare: any; apt: any; parti?: Parte[] | null; onClose: () => void; onAvans?: (cerut: number | null, termen: string | null) => void; onModifica?: (patch: Record<string, unknown>) => void }) {
+  const multi = useMemo(() => parti && parti.length > 1 ? dinParti(parti) : null, [parti])
+  const aptId = multi?.aptId || apt?.id || rezervare.apartament_id
   const im0 = implicite(rezervare)
-  const totalImplicit = im0.totalImplicit
+  const totalImplicit = multi ? multi.total : im0.totalImplicit
   // platit = suma incasata; daca rezervarea e marcata „achitat” fara suma incasata, se considera achitata integral
   // avansul trecut la rezervare are prioritate (cat timp rezervarea nu e marcata „Achitat”)
   // „Neplătit” = nimic platit (Încasat efectiv e completat implicit cu totalul, deci nu se ia de acolo -> nu mai iese „Achitat integral”)
@@ -147,7 +178,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
   const pDisc = Math.min(99, Math.max(0, nr(discount)))
   const totalCuDisc = nr(total)
   const totalFaraDisc = pDisc > 0 && nr(total) > 0 ? Math.round(nr(total) / (1 - pDisc / 100)) : nr(total)
-  const [achitat, setAchitat] = useState(String(im0.achitatImplicit))
+  const [achitat, setAchitat] = useState(String(multi ? multi.achitat : im0.achitatImplicit))
   // avans de plata (cerut direct: „când avem avans de plată, să apară și aici informația”): implicit ce mai lipseste din
   // „Avans de încasat” al rezervarii, cu termenul ei; se poate schimba / goli aici
   const [avansDe, setAvansDe] = useState(im0.avansDe > 0 ? String(im0.avansDe) : '')
@@ -178,7 +209,8 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
   useEffect(() => {
     if (!sincAtins.current || !rezervare?.id) return
     const t = setTimeout(async () => {
-      const patch = patchDinConfirmare(bazaRez.current, { nume: prenume, oaspeti, total })
+      // combinată: totalul e pe tot sejurul - nu se scrie într-o singură rezervare
+      const patch = patchDinConfirmare(bazaRez.current, { nume: prenume, oaspeti, ...(multi ? {} : { total }) })
       const ce = Object.keys(patch).filter(k => ETICHETE[k]).map(k => ETICHETE[k]).join(', ')
       if (!Object.keys(patch).length) { setSinc(''); return }
       if (onModifica) { onModifica(patch); bazaRez.current = { ...bazaRez.current, ...patch }; setSinc(`ok:${ce}`); return }
@@ -224,7 +256,8 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
 
   const d: DateConfirmare = useMemo(() => ({
     limba, prenume, nume: String(rezervare.nume_client || '').trim(), cod: codRezervare(rezervare), apt: String(apt?.nume || '').trim(), adresa: faraNrApartament(apt?.adresa),
-    ci: rezervare.data_checkin, co: rezervare.data_checkout, oraCi, oraCo, oaspeti: Math.max(1, Number(oaspeti) || 1),
+    ci: multi?.ci || rezervare.data_checkin, co: multi?.co || rezervare.data_checkout, oraCi, oraCo, oaspeti: Math.max(1, Number(oaspeti) || 1),
+    ...(multi ? { parti: multi.randuri } : {}),
     ...(() => {
       const f = factor || 1, afis = factor ? monedaAfis : monedaBaza, conv = (x: number) => Math.round(x * f * 100) / 100
       return { total: conv(totalCuDisc), achitat: conv(nr(achitat)), avansDePlata: conv(nr(avansDe)), moneda: afis,
@@ -232,7 +265,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
         discount: pDisc > 0 && nr(total) > 0 ? pDisc : 0, totalInitial: pDisc > 0 && nr(total) > 0 ? conv(totalFaraDisc) : null }
     })(),
     avansTermen: nr(avansDe) > 0 ? (avansTermen || null) : null,
-  }), [limba, prenume, rezervare, apt, oraCi, oraCo, oaspeti, total, totalCuDisc, totalFaraDisc, pDisc, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
+  }), [limba, prenume, rezervare, apt, multi, oraCi, oraCo, oaspeti, total, totalCuDisc, totalFaraDisc, pDisc, achitat, avansDe, avansTermen, factor, monedaAfis, monedaBaza, arataBaza])
 
   useEffect(() => { let v = true; incarcaFonturi().then(() => v && setGata(true)); return () => { v = false } }, [])
   useEffect(() => {
@@ -336,7 +369,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
             {et('Oaspeți', <input data-camp="oaspeti" type="number" min={1} value={oaspeti} onChange={e => { sincAtins.current = true; setOaspeti(e.target.value) }} style={camp} />)}
             {et('Ora check-in', <input data-camp="ora-ci" value={oraCi} onChange={e => setOraCi(e.target.value)} style={camp} />)}
             {et('Ora check-out', <input data-camp="ora-co" value={oraCo} onChange={e => setOraCo(e.target.value)} style={camp} />)}
-            {et(`Total sejur (${monedaBaza})`, <input data-camp="total" inputMode="decimal" value={total} onChange={e => { sincAtins.current = true; setTotal(e.target.value) }} style={camp} />, '#E8CCFF')}
+            {et(multi ? `Total sejur, ${multi.randuri.length} apartamente (${monedaBaza})` : `Total sejur (${monedaBaza})`, <input data-camp="total" inputMode="decimal" value={total} onChange={e => { sincAtins.current = true; setTotal(e.target.value) }} style={camp} />, '#E8CCFF')}
             {et(`Plătit / avans (${monedaBaza})`, <input data-camp="achitat" inputMode="decimal" value={achitat} onChange={e => setAchitat(e.target.value)} style={camp} />, '#E8CCFF')}
           </div>
           <div data-discount style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
@@ -350,6 +383,7 @@ function ConfirmareClientPanou({ rezervare, apt, onClose, onAvans, onModifica }:
             {et(`Avans de plătit (${monedaBaza})`, <input data-camp="avans-de-platit" inputMode="decimal" placeholder="gol = fără rând" value={avansDe} onChange={e => { avansAtins.current = true; setAvansDe(e.target.value) }} style={camp} />, '#F3A6E0')}
             {et('Până la data', <input data-camp="avans-termen" type="date" value={avansTermen} onChange={e => { avansAtins.current = true; setAvansTermen(e.target.value) }} style={{ ...camp, colorScheme: 'dark' }} />, '#F3A6E0')}
           </div>
+          {multi && <div data-comb-confirmare style={{ fontSize: 11.5, marginTop: -4, color: '#7DD3FC', lineHeight: 1.45 }}>🔗 Rezervare combinată: {multi.randuri.map(p => `${p.apt} ${ziLunaScurtC(p.ci)}–${ziLunaScurtC(p.co)}`).join(' + ')}. Totalul de aici e pentru tot sejurul și apare doar pe confirmare; prețul fiecărui apartament se schimbă în rezervarea lui.</div>}
           {(sinc || doarSalut) && <div data-sinc-rezervare style={{ fontSize: 11.5, marginTop: -4, color: sinc.startsWith('ok:') ? '#5EEAD4' : sinc === 'salvez' || !sinc ? 'rgba(159,215,255,0.6)' : '#F87171' }}>
             {sinc.startsWith('ok:') ? `✓ Salvat și în rezervare: ${sinc.slice(3)}` : sinc === 'salvez' ? 'Se salvează în rezervare…' : sinc}
             {doarSalut && <div data-sinc-salut style={{ color: 'rgba(159,215,255,0.6)' }}>Numele cu un singur cuvânt rămâne doar salut; ca să schimbi numele din rezervare, scrie-l complet (prenume și nume).</div>}

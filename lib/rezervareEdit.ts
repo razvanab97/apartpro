@@ -1,6 +1,8 @@
 import { supabase, calculeazaDecont, type Apartament } from '@/lib/supabase'
 import { comisionPlatforma, procentPlatforma } from '@/lib/comisionPlatforma'
 import { HH, notaOre, faraNotaOre, oreRezervare } from '@/lib/oreRezervare'
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyR = any
 
 // Logica formularului complet de rezervare, comuna paginii Rezervari si calendarului (butonul
 // „Editează” din cardul rezervarii) - aceeasi salvare in ambele locuri, nu doua variante diferite.
@@ -123,18 +125,24 @@ export async function salveazaRezervare(editing: any, apartamente: Apartament[])
 
 // Scrie rândul (insert / update). Fără migrarea pentru ore (coloanele ora_checkin / ora_checkout), orele se mută în
 // observații („⏱ Ore la locație: 10:00–18:00”) și se reîncearcă - rezervarea de zi merge și înainte de migrare.
-export async function scrieRezervare(payload: any, id: string | null, sursa: string, select?: string): Promise<{ data: any; error: any }> {
-  const run = (p: any) => {
+export async function scrieRezervare(payload: AnyR, id: string | null, sursa: string, select?: string): Promise<{ data: AnyR; error: AnyR }> {
+  // Update 396: o listă de rezervări (rezervarea combinată) = o singură inserare: ori toate, ori niciuna
+  const lista = Array.isArray(payload)
+  const run = (p: AnyR) => {
     const q = id ? supabase.from('rezervari').update(p).setHeader('x-sursa', sursa).eq('id', id) : supabase.from('rezervari').insert(p).setHeader('x-sursa', sursa)
-    return (select ? (q as any).select(select).single() : q) as Promise<{ data: any; error: any }>
+    return (select ? (lista ? (q as AnyR).select(select) : (q as AnyR).select(select).single()) : q) as Promise<{ data: AnyR; error: AnyR }>
   }
+  const fiecare = (f: (x: AnyR) => AnyR) => lista ? payload.map(f) : f(payload)
+  const are = (k: string) => lista ? payload.some((x: AnyR) => k in x) : k in payload
   let r = await run(payload)
   // Update 390: fără migrarea pentru ora termenului avansului, rezervarea se salvează fără ea (ca înainte)
-  if (r.error && /avans_termen_ora/i.test(r.error.message || '') && 'avans_termen_ora' in payload) { payload = { ...payload }; delete payload.avans_termen_ora; r = await run(payload) }
+  if (r.error && /avans_termen_ora/i.test(r.error.message || '') && are('avans_termen_ora')) { payload = fiecare((x: AnyR) => { const y = { ...x }; delete y.avans_termen_ora; return y }); r = await run(payload) }
   if (!r.error || !/ora_check(in|out)/i.test(r.error.message || '')) return r
-  const p2 = { ...payload }; const de = p2.ora_checkin, pana = p2.ora_checkout
-  delete p2.ora_checkin; delete p2.ora_checkout
-  const baza = faraNotaOre(p2.observatii)
-  p2.observatii = de && pana ? [baza, notaOre(de, pana)].filter(Boolean).join(' · ') : baza || null
-  return run(p2)
+  return run(fiecare((x: AnyR) => {
+    const p2 = { ...x }; const de = p2.ora_checkin, pana = p2.ora_checkout
+    delete p2.ora_checkin; delete p2.ora_checkout
+    const baza = faraNotaOre(p2.observatii)
+    p2.observatii = de && pana ? [baza, notaOre(de, pana)].filter(Boolean).join(' · ') : baza || null
+    return p2
+  }))
 }

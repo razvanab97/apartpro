@@ -99,6 +99,14 @@ export default function PriceCalc() {
     if (pathname !== '/calendar') router.push('/calendar')
   }
 
+  // Update 396: varianta combinată -> Calendar, „Rezervare nouă” combinată (apartamentele, zilele mutării, totalul împărțit pe nopți)
+  function rezervaCombinat(v: Varianta) {
+    if (!checkin || !checkout || v.segmente.length < 2) return
+    trimiteCerere({ aptId: v.segmente[0].apt.id, checkin, checkout, pret: pretTotal(total), moneda, mutari: v.segmente.slice(1).map(sg => ({ aptId: sg.apt.id, de: sg.de })) })
+    setOpen(false)
+    if (pathname !== '/calendar') router.push('/calendar')
+  }
+
   function onPickRange(a: string, b: string) {
     setCheckin(a); setCheckout(b)
     if (a && b) setNoptiInput(String(nightsBetween(a, b)))
@@ -181,7 +189,7 @@ export default function PriceCalc() {
                 <div style={{ fontSize: 11, color: 'rgba(196,181,253,0.85)', marginBottom: 6 }}>🔀 Variante combinate ({combinate[0].mutari === 1 ? 'o mutare' : 'două mutări'})</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {combinate.map((v, i) => (
-                    <div key={i} data-varianta-combinata style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(167,139,250,0.07)', border: '1px solid rgba(167,139,250,0.22)' }}>
+                    <button key={i} type="button" data-varianta-combinata title="Rezervare combinată pe aceste apartamente" onClick={() => rezervaCombinat(v)} style={{ textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', width: '100%', padding: '7px 9px', borderRadius: 8, background: 'rgba(167,139,250,0.07)', border: '1px solid rgba(167,139,250,0.22)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                         {v.segmente.map((sg, k) => (
                           <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -192,7 +200,8 @@ export default function PriceCalc() {
                         ))}
                       </div>
                       {v.flexibil && <div style={{ fontSize: 10.5, color: 'rgba(159,215,255,0.5)', marginTop: 3 }}>mutarea se poate face oricând între {ziScurta(v.flexibil.de)} și {ziScurta(v.flexibil.pana)}</div>}
-                    </div>
+                      <div style={{ fontSize: 10.5, color: '#C4B5FD', marginTop: 3, fontWeight: 600 }}>＋ Rezervare combinată{total > 0 ? ` · ${pretTotal(total)} ${moneda} împărțit pe nopți` : ''}</div>
+                    </button>
                   ))}
                 </div>
               </div>

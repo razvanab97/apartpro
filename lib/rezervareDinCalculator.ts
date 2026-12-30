@@ -2,7 +2,8 @@
 // disponibilitate completă și să facem rezervarea direct de aici — să se deschidă tabul de rezervare pe apartament pentru
 // perioada asta”). Calculatorul e global (în Layout); Calendarul preia cererea din sessionStorage (merge și după navigare)
 // și deschide panoul „Rezervare nouă” cu apartamentul, datele și prețul total completate.
-export type CerereRezervare = { aptId: string; checkin: string; checkout: string; pret: string; moneda: string; la: number }
+// Update 396: varianta combinată (mutare în alt apartament) -> „mutari” = din ce zi continuă în ce apartament
+export type CerereRezervare = { aptId: string; checkin: string; checkout: string; pret: string; moneda: string; la: number; mutari?: { aptId: string; de: string }[] }
 const CHEIE = 'apartpro:rezervare-din-calculator'
 export const EVENIMENT = 'calendar:rezervare-noua'
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -23,7 +24,10 @@ export function valideaza(t: string | null, acum: number): CerereRezervare | nul
     const c = JSON.parse(t) as CerereRezervare
     if (!c || typeof c.aptId !== 'string' || !c.aptId || !ISO.test(c.checkin) || !ISO.test(c.checkout) || c.checkout <= c.checkin) return null
     if (!(acum - Number(c.la) < 120000)) return null
-    return { ...c, pret: String(c.pret || ''), moneda: c.moneda || 'RON' }
+    // mutările: în ordine, strict între check-in și check-out, altfel ignorate (rămâne rezervarea simplă)
+    let prev = c.checkin
+    const mutari = Array.isArray(c.mutari) && c.mutari.every(m => { const ok = m && typeof m.aptId === 'string' && !!m.aptId && ISO.test(m.de) && m.de > prev && m.de < c.checkout; if (ok) prev = m.de; return ok }) ? c.mutari.map(m => ({ aptId: m.aptId, de: m.de })) : undefined
+    return { ...c, pret: String(c.pret || ''), moneda: c.moneda || 'RON', mutari }
   } catch { return null }
 }
 // prețul total pentru câmpul „Preț” din panou: rotunjit la 2 zecimale, gol când e 0

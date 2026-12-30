@@ -16,6 +16,10 @@ import { lunaRand } from '@/lib/facturaLuna'
 import { cautaDubluri, descrieDublura, ePlatita, potrivesteApartament, ETICHETA_CATEGORIE, CATEGORII_FACTURA, ETICHETA_DUO, colSalvare, lei, ziScurt, aziRo } from '@/lib/facturiPlata'
 import { Sparkles, X, Send, Loader2, Mic, Paperclip, Copy, Check, MessageCircle, RotateCcw, History, Trash2, Pin, AlertTriangle, CalendarPlus, Ban, MoveRight, Pencil, ListTodo, DoorOpen, Receipt, FileText, Wallet, Clock } from 'lucide-react'
 import { verificaPeriodic } from '@/lib/verificarePeriodica'
+import { notaCombinata } from '@/lib/rezervareCombinata'
+import { urmatorulNrAbh } from '@/lib/nrRezervare'
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyR = any
 
 // Asistentul AB Homes (cerut direct: agent personal care vede tot ce se intampla in platforma si poate face /
 // anula / muta rezervari si pregati mesaje). Serverul (/api/agent) citeste baza si PROPUNE actiuni; aici le
@@ -154,6 +158,23 @@ async function executaCard(c: Card, fortat: boolean): Promise<{ text: string; un
     }
     return { text: `rezervare creată [[rez:${data.id}|${p.nume_client} · ${p.data_checkin} → ${p.data_checkout}]]${fisa}`, undo: { tip: 'creare', id: data.id } }
   }
+  // Update 396: rezervare combinată - câte o rezervare pe apartament (doar nopțile lui), toate într-o singură inserare
+  if (c.actiune === 'creare_combinata') {
+    const rz: AnyR[] = p.rezervari || []
+    if (rz.length < 2) throw new Error('Rezervarea combinată nu are apartamentele')
+    if (!fortat) for (const x of rz) { const ov = await ocupat(x.apartament_id, x.data_checkin, x.data_checkout); if (ov.length) throw new Error(`${x.eticheta} s-a ocupat între timp: ` + ov.map((o: AnyR) => o.nume_client).join(', ')) }
+    const apts = await incarcaApts()
+    const nr = await urmatorulNrAbh()
+    const cod = `CB-ABH-${nr}`
+    const nota = notaCombinata(cod, Number(p.total) || 0, p.moneda || 'RON', rz.map(x => ({ eticheta: x.eticheta, checkin: x.data_checkin, checkout: x.data_checkout })))
+    const randuri = rz.map((x, i) => { const { eticheta: _e, ...r } = x; void _e
+      return payloadRezervare({ ...r, moneda: r.moneda || 'RON', status_rezervare: 'confirmata', status_decont: 'nedecontat', status_facturare: 'nefacturat',
+        observatii: [`ABH-${nr + i}`, nota, r.observatii].filter(Boolean).join(' | ') }, apts) })
+    const { data, error } = await scrieRezervare(randuri, null, 'asistent', 'id')
+    if (error) throw new Error(error.message)
+    const ids: string[] = (data || []).map((d: AnyR) => d.id)
+    return { text: `rezervare combinată ${cod} creată: ${ids.map((id, i) => `[[rez:${id}|${rz[i].eticheta} · ${rz[i].data_checkin} → ${rz[i].data_checkout}]]`).join(' + ')}`, undo: { tip: 'creare_multe', ids } }
+  }
   // rezervare temporară (Update 316): intră în blocările calendarului ca „ținută temporar” și expiră singură după N ore
   if (c.actiune === 'temporar') {
     const { data: s0 } = await supabase.from('setari').select('valoare').eq('cheie', CHEIE_MENTENANTA).maybeSingle()
@@ -210,6 +231,11 @@ async function anuleazaActiune(u: any) {
   if (u.tip === 'factura_legata') { const { error } = await supabase.from('cheltuieli').update(u.prev).eq('id', u.id); if (error) throw new Error(error.message); return }
   if (u.tip === 'creare') {
     const { error } = await supabase.from('rezervari').update({ status_rezervare: 'anulata', observatii: 'Creată din greșeală de Asistent — anulată' }).setHeader('x-sursa', 'asistent').eq('id', u.id)
+    if (error) throw new Error(error.message)
+    return
+  }
+  if (u.tip === 'creare_multe') {
+    const { error } = await supabase.from('rezervari').update({ status_rezervare: 'anulata', observatii: 'Creată din greșeală de Asistent — anulată' }).setHeader('x-sursa', 'asistent').in('id', u.ids || [])
     if (error) throw new Error(error.message)
     return
   }
@@ -282,7 +308,7 @@ function Text({ t, onRez }: { t: string; onRez: (id: string) => void }) {
   })}</>
 }
 
-const ICON: Record<string, any> = { plata_facturi: Wallet, factura_noua: Receipt, creare: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen, temporar: Clock }
+const ICON: Record<string, any> = { plata_facturi: Wallet, factura_noua: Receipt, creare: CalendarPlus, creare_combinata: CalendarPlus, anulare: Ban, mutare: MoveRight, modificare: Pencil, task: ListTodo, eliberare: DoorOpen, temporar: Clock }
 
 export default function Agent() {
   const pathname = usePathname()
@@ -458,7 +484,7 @@ export default function Agent() {
       const jid = Math.random().toString(36).slice(2, 10)
       const j = await citesteJurnal()
       await scrieJurnal([{ id: jid, ts: Date.now(), actiune: c.actiune, titlu: c.titlu, descriere: c.actiune === 'factura_noua' ? text : (c.randuri || []).map((r: any[]) => `${r[0]}: ${r[1] ? r[1] + ' → ' : ''}${r[2]}`).join(' · '), undo }, ...j])
-      actualizeazaCard(mi, ci, { stare: 'gata', info: text.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1'), jurnalId: jid, ...(c.actiune === 'creare' && (undo as any)?.id ? { rezervareCreata: (undo as any).id } : {}) })
+      actualizeazaCard(mi, ci, { stare: 'gata', info: text.replace(/\[\[rez:[^|]+\|([^\]]+)\]\]/g, '$1'), jurnalId: jid, ...(c.actiune === 'creare' && (undo as any)?.id ? { rezervareCreata: (undo as any).id } : c.actiune === 'creare_combinata' && (undo as AnyR)?.ids?.[0] ? { rezervareCreata: (undo as AnyR).ids[0] } : {}) })
       setMsgs(ms => [...ms, { role: 'assistant', content: `✓ Gata: ${text}.`, ts: Date.now(), nota: true }])
       // dupa plecare: recomandarea de a trimite mesajul de multumire (cerut direct: „când se setează check-out-ul făcut,
       // să apară și recomandarea să trimitem mesajul de mulțumire”) - acelasi text ca in „Mesaje de azi” → Mulțumiri
@@ -620,7 +646,7 @@ export default function Agent() {
   function cardActiune(c: Card, mi: number, ci: number) {
     const Ic = ICON[c.actiune] || Sparkles
     const k = `${mi}-${ci}`
-    const culoare = c.actiune === 'anulare' ? '#F87171' : c.actiune === 'creare' ? '#4ADE80' : c.actiune === 'temporar' ? '#FCD34D' : '#7BC8FF'
+    const culoare = c.actiune === 'anulare' ? '#F87171' : c.actiune === 'creare' || c.actiune === 'creare_combinata' ? '#4ADE80' : c.actiune === 'temporar' ? '#FCD34D' : '#7BC8FF'
     return (
       <div key={ci} style={{ marginTop: 8, borderRadius: 14, border: `1px solid ${c.stare === 'gata' ? 'rgba(74,222,128,0.4)' : 'rgba(159,215,255,0.18)'}`, background: 'rgba(14,27,48,0.85)', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderBottom: '1px solid rgba(159,215,255,0.08)' }}>
@@ -648,7 +674,7 @@ export default function Agent() {
             <button onClick={() => actualizeazaCard(mi, ci, { stare: 'renuntat' })} style={btn('transparent', 'rgba(214,228,244,0.7)', 'rgba(159,215,255,0.2)')}>Renunță</button>
           </div>
         )}
-        {c.stare === 'gata' && c.actiune === 'creare' && c.rezervareCreata && (
+        {c.stare === 'gata' && (c.actiune === 'creare' || c.actiune === 'creare_combinata') && c.rezervareCreata && (
           <div data-confirmare-rapida style={{ display: 'flex', gap: 6, padding: '0 12px 8px', flexWrap: 'wrap' }}>
             <button data-copiaza-poza-confirmare onClick={() => copiazaPozaConfirmare(c.rezervareCreata, k)} style={{ ...btn('linear-gradient(135deg,#7C3AED,#2563EB)', '#FFFFFF', 'transparent'), flex: 1.4 }}>{copiatK === 'poza-' + k ? <Check size={13} /> : <Copy size={13} />} {copiatK === 'poza-' + k ? 'Poza copiată — lipește-o în WhatsApp' : 'Copiază poza de confirmare'}</button>
             <button onClick={() => setConfId(c.rezervareCreata)} style={{ ...btn('transparent', '#7DD3FC', 'rgba(56,189,248,0.35)'), flex: 1 }}>✦ Deschide confirmarea</button>

@@ -1,6 +1,7 @@
 'use client'
 import { useFirmeUmbrela } from '@/lib/firmeUmbrela'
 import { urmatorulNrAbh } from '@/lib/nrRezervare'
+import { imparteTotal, verificaSegmente, notaCombinata, combinataDin, segmenteDinMutari, noptiSeg } from '@/lib/rezervareCombinata'
 import { textOre } from '@/lib/oreRezervare'
 import { useEffect, useState, useRef } from 'react'
 import { CHEIE_BLOCARI, parseBlocari, blocataIn, type Blocare } from '@/lib/blocariProprietar'
@@ -24,6 +25,8 @@ import { CULORI_REZ, culoareRez, culoareAfisata, ePrivata, type CuloareRez } fro
 const aziCal = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
 import { usePreturiCalendar, CelulaPret, PanouPret } from '@/components/CalendarPreturi'
 import { CHEIE_MENTENANTA, parseMentenanta, active as mentActive, inMentenanta, eTemporara, ramas, DURATE_TEMPORARE, type Mentenanta } from '@/lib/mentenanta'
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyR = any
 
 type Rez = {
   id: string; nume_client: string; telefon_client?: string
@@ -215,6 +218,8 @@ export default function CalendarPage() {
   const [saveOk, setSaveOk] = useState(false)
   const [lastNrRez, setLastNrRez] = useState<string|null>(null)
   const [grup, setGrup] = useState<GrupLinie[]>([])
+  // Update 396: rezervare combinată - același client se mută în alt apartament din ziua „de” (până la check-out sau următoarea mutare)
+  const [comb, setComb] = useState<{ aptId:string; de:string }[]>([])
   const [oaspete0, setOaspete0] = useState({ oaspete:'', telefon:'' })   // oaspetele primului apartament din grup
   const [lastSaved, setLastSaved] = useState<any>(null)
   const [saveError, setSaveError] = useState<string|null>(null)
@@ -391,7 +396,7 @@ export default function CalendarPage() {
     const ci = isoDate(year,month,from)
     const co = isoDate(year,month,to+1)
     setNewRez({ aptId, nume:'', telefon:'', pret:'', moneda:'RON', checkin:ci, checkout:co, cnp:'', notite:'', persoane:'' })
-    setGrup([]); setOaspete0({ oaspete:'', telefon:'' })
+    setGrup([]); setOaspete0({ oaspete:'', telefon:'' }); setComb([])
     setCiPreview(null); setCiAct(null)
     setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
     setPanel('new')
@@ -405,7 +410,7 @@ export default function CalendarPage() {
       setYear(+c.checkin.slice(0,4)); setMonth(+c.checkin.slice(5,7)-1)
       setHoldConvertit(null); setSaveError(null); setSaveOk(false)
       setNewRez({ aptId:c.aptId, nume:'', telefon:'', pret:c.pret, moneda:(MONEDE_REZ as readonly string[]).includes(c.moneda)?c.moneda:'RON', checkin:c.checkin, checkout:c.checkout, cnp:'', notite:'', persoane:'' })
-      setGrup([]); setOaspete0({ oaspete:'', telefon:'' })
+      setGrup([]); setOaspete0({ oaspete:'', telefon:'' }); setComb(c.mutari||[])
       setCiPreview(null); setCiAct(null)
       setRezCapturi([]); setRezScanError(null); setRezScanApt(null)
       setPanel('new')
@@ -431,11 +436,60 @@ export default function CalendarPage() {
     const oc=grup.filter(g=>ocupatIn(g.aptId,newRez.checkin,newRez.checkout)).map(g=>apts.find(a=>a.id===g.aptId)?.nota||'?')
     return oc.length?`Ocupat în perioada aleasă: ${oc.join(', ')}`:null
   }
+  const combSegs = comb.length && newRez.checkin && newRez.checkout ? segmenteDinMutari(newRez.aptId, newRez.checkin, newRez.checkout, comb) : []
+  const cheieAvert = comb.length ? 'cb|'+combSegs.map(x=>`${x.aptId}|${x.checkin}|${x.checkout}`).join(';') : `${newRez.aptId}|${newRez.checkin}|${newRez.checkout}`
+  const etAptId=(id:string)=>apts.find(a=>a.id===id)?.nota||apts.find(a=>a.id===id)?.nume||'?'
+  const combProbleme=():string|null=>{
+    if(!comb.length) return null
+    if(!newRez.aptId) return 'Alege primul apartament'
+    const e=verificaSegmente(combSegs); if(e) return e
+    const oc=combSegs.filter(x=>ocupatIn(x.aptId,x.checkin,x.checkout)).map(x=>etAptId(x.aptId))
+    return oc.length?`Ocupat în perioada aleasă: ${oc.join(', ')}`:null
+  }
+  async function saveComb(forteaza:boolean){
+    const pr=combProbleme(); if(pr){ setSaveError(pr); return }
+    setSaving(true); setSaveError(null)
+    // fiecare apartament verificat în bază doar pe nopțile lui
+    if(!(forteaza && ocupatAvert?.cheie===cheieAvert)){
+      const zz=(d:string)=>d.split('-').reverse().slice(0,2).join('.')
+      const rez=await Promise.all(combSegs.map(x=>supabase.from('rezervari').select('nume_client,data_checkin,data_checkout,camera_semnalata')
+        .eq('apartament_id', x.aptId).neq('status_rezervare','anulata').lt('data_checkin', x.checkout).gt('data_checkout', x.checkin).limit(5)))
+      const txt=rez.map(({data},i)=>{ const s=(data||[]).filter((x:AnyR)=>x.camera_semnalata!=='NEALOCAT'); return s.length?`${etAptId(combSegs[i].aptId)} e deja ocupat: ${s.map((x:AnyR)=>`${x.nume_client||'?'} (${zz(x.data_checkin)} → ${zz(x.data_checkout)})`).join(', ')}`:'' }).filter(Boolean)
+      if(txt.length){ setOcupatAvert({ cheie:cheieAvert, text:txt.join('; ') }); setSaving(false); return }
+    }
+    setOcupatAvert(null)
+    let nrBaza:number
+    try { nrBaza = await urmatorulNrAbh() } catch(e) { setSaving(false); setSaveError('Nu am putut calcula numărul rezervării: '+(e instanceof Error?e.message:'')); return }
+    const tot=parseFloat(newRez.pret)||0, sume=imparteTotal(tot, combSegs.map(x=>noptiSeg(x.checkin,x.checkout)))
+    const cod=`CB-ABH-${nrBaza}`
+    const nota=notaCombinata(cod, tot, newRez.moneda, combSegs.map(x=>({ eticheta:etAptId(x.aptId), checkin:x.checkin, checkout:x.checkout })))
+    // toate într-o singură inserare: ori se salvează toate, ori niciuna
+    const { data: savedAll, error } = await supabase.from('rezervari').insert(combSegs.map((x,i)=>({
+      apartament_id: x.aptId, nume_client: newRez.nume, telefon_client: newRez.telefon || null,
+      data_checkin: x.checkin, data_checkout: x.checkout,
+      suma_incasata: sume[i], ...(sume[i] > 0 ? { valoare_bruta: sume[i] } : {}),
+      ...(newRez.moneda && newRez.moneda !== 'RON' ? { moneda: newRez.moneda } : {}),
+      nr_persoane: parseInt(newRez.persoane) || null, canal: 'intern', status_rezervare: 'confirmata',
+      status_plata: tot ? 'achitat' : 'neachitat', status_decont: 'nedecontat',
+      observatii: [`ABH-${nrBaza + i}${newRez.cnp?' | CNP: '+newRez.cnp:''}`, nota, newRez.notite.trim()].filter(Boolean).join(' | '),
+    }))).setHeader('x-sursa', 'calendar').select()
+    setSaving(false)
+    if(error){ setSaveError(error.message); return }
+    const saved=savedAll?.[0]; if(!saved) return
+    setSaveOk(true); setLastNrRez(`${cod} (${combSegs.length} apartamente)`)
+    if(holdConvertit){ const hid=holdConvertit; setHoldConvertit(null); await scrieMentenante(l=>l.map(x=>x.id===hid?{...x,rezolvata_la:new Date().toISOString()}:x)) }
+    setLastSaved(saved)
+    if(ciAct && (ciAct.cnp || ciAct.numar)){ const act={ ...ciAct, cnp: String(newRez.cnp||'').replace(/\D/g,'') || ciAct.cnp }; setCiAct(null)
+      for(const r of savedAll||[]) await fetch(`/api/fisa-admin/${r.id}`,{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ precompletare: act, sursa:'calendar' }) }).catch(()=>null) }
+    await load()
+    setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null); setGrup([]); setOaspete0({ oaspete:'', telefon:'' }); setComb([]) }, 4000)
+  }
   async function saveRez(forteaza=false){
     // un clic = o rezervare: in timpul salvarii si cat sta afisat „Salvat!” (4 s) butonul nu mai salveaza inca o data
     // (dublurile HD02 / EX59 din 02.12: aceeasi rezervare salvata de doua ori, la 2-4 secunde)
     if(saving || saveOk) return
     if(!newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout){return}
+    if(comb.length) return saveComb(forteaza)
     if(grupProbleme()){ setSaveError(grupProbleme()); return }
     setSaving(true)
     setSaveError(null)
@@ -494,7 +548,7 @@ export default function CalendarPage() {
       if(ciAct && !codGrup && (ciAct.cnp || ciAct.numar)){ const act={ ...ciAct, cnp: String(newRez.cnp||'').replace(/\D/g,'') || ciAct.cnp }; setCiAct(null)
         await fetch(`/api/fisa-admin/${saved.id}`,{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ precompletare: act, sursa:'calendar' }) }).catch(()=>null) }
       await load()
-      setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null); setGrup([]); setOaspete0({ oaspete:'', telefon:'' }) }, 4000)
+      setTimeout(()=>{ setSaveOk(false); setPanel(null); clearSel(); setLastNrRez(null); setLastSaved(null); setGrup([]); setOaspete0({ oaspete:'', telefon:'' }); setComb([]) }, 4000)
     }
   }
 
@@ -992,7 +1046,7 @@ export default function CalendarPage() {
                                       <span style={{ fontSize:10, color:style.sub, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', lineHeight:1.2, marginTop:1 }}>{style.icon?`${style.icon} `:''}{r.nr_nopti||'?'}n · {r.canal}</span>
                                     </>
                                   })()
-                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{grupDin(r.observatii)&&<span title={`Grup ${grupDin(r.observatii)!.firma}: ${grupDin(r.observatii)!.apts}`} style={{ marginRight:4 }}>👥</span>}{firme[r.id]&&<span data-firma-bara title={`Pe firmă: ${firme[r.id]}`} style={{ marginRight:4 }}>🏢</span>}{r.nume_client}{firme[r.id]&&<span style={{ fontWeight:500, opacity:0.7 }}> · {firme[r.id]}</span>}</span>
+                                : <span style={{ fontSize:13, fontWeight:700, color:style.text, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{style.icon&&<b style={{ marginRight:5 }}>{style.icon}</b>}{grupDin(r.observatii)&&<span title={`Grup ${grupDin(r.observatii)!.firma}: ${grupDin(r.observatii)!.apts}`} style={{ marginRight:4 }}>👥</span>}{combinataDin(r.observatii)&&<span data-comb-bara title={`Rezervare combinată: ${combinataDin(r.observatii)!.parti}`} style={{ marginRight:4 }}>🔗</span>}{firme[r.id]&&<span data-firma-bara title={`Pe firmă: ${firme[r.id]}`} style={{ marginRight:4 }}>🏢</span>}{r.nume_client}{firme[r.id]&&<span style={{ fontWeight:500, opacity:0.7 }}> · {firme[r.id]}</span>}</span>
                               }
                             </div>
                           )
@@ -1282,6 +1336,38 @@ export default function CalendarPage() {
                   </select>
                 </div>
 
+                {/* Update 396: rezervare combinată - același client, se mută în alt apartament; câte o rezervare pe nopțile fiecăruia */}
+                {!grup.length && <div data-comb style={{ marginBottom:10 }}>
+                  {comb.length>0 && <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>🔗 Combinată · se mută în alt apartament din ziua aleasă</div>}
+                  {comb.map((m,i)=>{
+                    const set=(p:Partial<{aptId:string;de:string}>)=>setComb(l=>l.map((x,j)=>j===i?{...x,...p}:x))
+                    const seg=combSegs[i+1], oc=seg&&seg.aptId&&seg.checkout>seg.checkin&&ocupatIn(seg.aptId,seg.checkin,seg.checkout)
+                    const prev=i?comb[i-1].aptId:newRez.aptId
+                    return (
+                      <div key={i} data-comb-linie={i} style={{ marginBottom:6 }}>
+                        <div style={{ display:'grid',gridTemplateColumns:'auto minmax(0,1fr) 128px 26px',gap:4,alignItems:'center' }}>
+                          <span style={{ fontSize:11.5,color:'#C4B5FD',fontWeight:700 }}>apoi</span>
+                          <select data-comb-apt value={m.aptId} onChange={e=>set({aptId:e.target.value})} style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:`1px solid ${oc?'rgba(248,113,113,0.6)':'rgba(100,160,255,0.2)'}`,borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'7px 6px',outline:'none' }}>
+                            <option value="">— Apartament —</option>
+                            {apts.filter(a=>a.id!==prev).map(a=><option key={a.id} value={a.id}>{a.nota?`${a.nota} · `:''}{a.nume}</option>)}
+                          </select>
+                          <input data-comb-de type="date" value={m.de} min={i?comb[i-1].de:newRez.checkin} max={newRez.checkout} onChange={e=>set({de:e.target.value})} title="Ziua mutării (check-out din apartamentul anterior, check-in aici)"
+                            style={{ minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:12.5,padding:'6px 6px',outline:'none',colorScheme:'dark' }}/>
+                          <button type="button" aria-label="Scoate apartamentul" onClick={()=>setComb(l=>l.filter((_,j)=>j!==i))} style={{ background:'transparent',border:'1px solid rgba(159,215,255,0.15)',borderRadius:8,color:'rgba(214,228,244,0.6)',cursor:'pointer',fontSize:13,height:30 }}>✕</button>
+                        </div>
+                        {oc && <div style={{ fontSize:11,color:'#F87171',marginTop:3 }}>⚠ Ocupat în nopțile lui</div>}
+                      </div>
+                    )
+                  })}
+                  <button type="button" data-comb-adauga onClick={()=>setComb(l=>{
+                      const de0=l.length?l[l.length-1].de:newRez.checkin, n=newRez.checkout&&de0?noptiSeg(de0,newRez.checkout):0
+                      const d=new Date((de0||newRez.checkin)+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+Math.max(1,Math.floor(n/2)))
+                      return [...l,{ aptId:'', de:newRez.checkin?d.toISOString().slice(0,10):'' }] })}
+                    style={{ width:'100%',padding:'7px',borderRadius:8,border:'1px dashed rgba(56,189,248,0.35)',background:'rgba(56,189,248,0.05)',color:'#7DD3FC',fontSize:12,fontWeight:600,cursor:'pointer' }}>
+                    🔗 ＋ {comb.length?'Încă o mutare':'Rezervare combinată — continuă în alt apartament'}
+                  </button>
+                </div>}
+
                 {/* Rezervare de grup: inca un apartament, cu suma si persoanele lui */}
                 <div data-grup style={{ marginBottom:10 }}>
                   {grup.length>0 && <>
@@ -1312,10 +1398,10 @@ export default function CalendarPage() {
                       </div>
                     )
                   })}
-                  <button type="button" data-grup-adauga onClick={()=>setGrup(l=>[...l,{aptId:'',pret:'',persoane:''}])}
+                  {!comb.length && <button type="button" data-grup-adauga onClick={()=>setGrup(l=>[...l,{aptId:'',pret:'',persoane:''}])}
                     style={{ width:'100%',padding:'7px',borderRadius:8,border:'1px dashed rgba(167,139,250,0.35)',background:'rgba(124,58,237,0.05)',color:'#C4B5FD',fontSize:12,fontWeight:600,cursor:'pointer' }}>
                     👥 ＋ {grup.length?'Încă un apartament':'Rezervare de grup — adaugă alt apartament'}
-                  </button>
+                  </button>}
                 </div>
 
                 {/* Perioada */}
@@ -1414,7 +1500,7 @@ export default function CalendarPage() {
                 {/* Pret + Persoane */}
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:10 }}>
                   <div>
-                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?`Preț ${apts.find(a=>a.id===newRez.aptId)?.nota||'primul apartament'}`:'Preț total'}</div>
+                    <div style={{ fontSize:10,color:'rgba(159,215,255,0.45)',marginBottom:5,textTransform:'uppercase',letterSpacing:'.06em' }}>{grup.length?`Preț ${apts.find(a=>a.id===newRez.aptId)?.nota||'primul apartament'}`:comb.length?'Preț total (se împarte pe nopți)':'Preț total'}</div>
                     <div style={{ display:'flex',gap:4 }}>
                     <input data-rez-noua-pret type="number" value={newRez.pret} onChange={e=>setNewRez({...newRez,pret:e.target.value})} placeholder="0" min={0}
                       style={{ flex:1,minWidth:0,background:'rgba(20,38,65,0.8)',border:'1px solid rgba(100,160,255,0.2)',borderRadius:8,color:'rgba(214,228,244,0.9)',fontSize:13,padding:'8px 10px',outline:'none',boxSizing:'border-box' }}/>
@@ -1431,6 +1517,12 @@ export default function CalendarPage() {
                   </div>
                 </div>
 
+                {comb.length>0 && combSegs.length>1 && (()=>{ const nn=combSegs.map(x=>noptiSeg(x.checkin,x.checkout)), tot=parseFloat(newRez.pret)||0, sume=imparteTotal(tot,nn), N=nn.reduce((a,b)=>a+b,0), f=(v:number)=>v.toLocaleString('ro-RO',{maximumFractionDigits:2}), zz=(d:string)=>d.split('-').reverse().slice(0,2).join('.')
+                  return <div data-comb-total style={{ marginBottom:10,padding:'8px 10px',background:'rgba(56,189,248,0.08)',border:'1px solid rgba(56,189,248,0.28)',borderRadius:7,fontSize:12,color:'#7DD3FC',lineHeight:1.55 }}>
+                    {combSegs.map((x,i)=><div key={i} data-comb-seg={i}><b>{etAptId(x.aptId)}</b> · {zz(x.checkin)} → {zz(x.checkout)} · {nn[i]>0?`${nn[i]} ${nn[i]===1?'noapte':'nopți'}`:'—'}{tot>0&&nn[i]>0?<> · <b>{f(sume[i])} {newRez.moneda}</b></>:null}</div>)}
+                    <div style={{ marginTop:3,paddingTop:3,borderTop:'1px solid rgba(56,189,248,0.2)' }}>🔗 Total <b>{tot>0?`${f(tot)} ${newRez.moneda}`:'—'}</b> · {N} nopți{tot>0&&N>0?` · ${f(Math.round(tot/N*100)/100)} ${newRez.moneda} / noapte`:''}</div>
+                    {combProbleme() && <div style={{ color:'#FCA5A5',marginTop:3 }}>⚠ {combProbleme()}</div>}
+                  </div> })()}
                 {grup.length>0 && (()=>{ const t=[newRez.pret,...grup.map(g=>g.pret)].reduce((x,v)=>x+(parseFloat(v)||0),0), p=[newRez.persoane,...grup.map(g=>g.persoane)].reduce((x,v)=>x+(parseInt(v)||0),0)
                   return <div data-grup-total style={{ marginBottom:10,padding:'7px 10px',background:'rgba(124,58,237,0.1)',border:'1px solid rgba(124,58,237,0.25)',borderRadius:7,fontSize:12,color:'#C4B5FD' }}>👥 Grup: <b>{grup.length+1} apartamente</b> · total <b>{t.toLocaleString('ro-RO')} {newRez.moneda}</b>{p?` · ${p} persoane`:''}</div> })()}
 
@@ -1443,7 +1535,7 @@ export default function CalendarPage() {
 
                 <button data-oferta-din-rez onClick={()=>setOferta({ aptId:newRez.aptId, checkin:newRez.checkin, checkout:newRez.checkout, total:newRez.pret, moneda:newRez.moneda, persoane:newRez.persoane, nume:newRez.nume, telefon:newRez.telefon })}
                   style={{ width:'100%',padding:'9px',marginBottom:8,borderRadius:10,border:'1px solid rgba(56,189,248,0.4)',background:'rgba(56,189,248,0.08)',color:'#7DD3FC',fontSize:13,fontWeight:700,cursor:'pointer' }}>🔗 Trimite ofertă prin link — clientul completează datele</button>
-                {ocupatAvert && ocupatAvert.cheie===`${newRez.aptId}|${newRez.checkin}|${newRez.checkout}` && !saveOk && (
+                {ocupatAvert && ocupatAvert.cheie===cheieAvert && !saveOk && (
                   <div data-rez-ocupat style={{ marginBottom:8,padding:'9px 11px',background:'rgba(251,191,36,0.08)',border:'1px solid rgba(251,191,36,0.35)',borderRadius:8,fontSize:12,color:'#FCD34D',lineHeight:1.45 }}>
                     ⚠ {ocupatAvert.text}. Salvezi totuși o a doua rezervare peste ea?
                     <div style={{ display:'flex',gap:8,marginTop:8 }}>
@@ -1452,9 +1544,9 @@ export default function CalendarPage() {
                     </div>
                   </div>
                 )}
-                <button data-rez-salveaza onClick={()=>void saveRez()} disabled={saving || saveOk || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout || !!grupProbleme()}
+                <button data-rez-salveaza onClick={()=>void saveRez()} disabled={saving || saveOk || !newRez.aptId || !newRez.nume || !newRez.checkin || !newRez.checkout || !!grupProbleme() || !!combProbleme()}
                   style={{ width:'100%',padding:'11px',borderRadius:10,border:'none',background:saveOk?'rgba(74,222,128,0.8)':'rgba(124,58,237,0.8)',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8,transition:'all .2s',opacity:(!newRez.aptId||!newRez.nume||!newRez.checkin||!newRez.checkout)&&!saving?0.5:1 }}>
-                  {saving ? <Loader size={16} style={{ animation:'spin 1s linear infinite' }}/> : saveOk ? <><Check size={16}/>Salvat!</> : <><Plus size={16}/>{grup.length?`Salvează grupul (${grup.length+1} apartamente)`:'Salvează rezervarea'}</>}
+                  {saving ? <Loader size={16} style={{ animation:'spin 1s linear infinite' }}/> : saveOk ? <><Check size={16}/>Salvat!</> : <><Plus size={16}/>{grup.length?`Salvează grupul (${grup.length+1} apartamente)`:comb.length?`Salvează rezervarea combinată (${comb.length+1} apartamente)`:'Salvează rezervarea'}</>}
                 </button>
 
                 {/* Confirmare dupa salvare */}
@@ -1616,6 +1708,11 @@ Echipa AB Homes Iași`)}
           {grupDin(tooltip.rez.observatii) && (()=>{ const g=grupDin(tooltip.rez.observatii)!; return (
             <div data-grup-info style={{ marginBottom:10,padding:'7px 10px',borderRadius:8,background:'rgba(124,58,237,0.1)',border:'1px solid rgba(124,58,237,0.25)',fontSize:12,color:'#C4B5FD',lineHeight:1.45 }}>
               👥 <b>Rezervare de grup</b>{g.firma?<> · {g.firma}</>:null}<div style={{ color:'rgba(214,228,244,0.6)' }}>{g.apts}</div>
+            </div>) })()}
+
+          {combinataDin(tooltip.rez.observatii) && (()=>{ const g=combinataDin(tooltip.rez.observatii)!; return (
+            <div data-comb-info style={{ marginBottom:10,padding:'7px 10px',borderRadius:8,background:'rgba(56,189,248,0.08)',border:'1px solid rgba(56,189,248,0.28)',fontSize:12,color:'#7DD3FC',lineHeight:1.45 }}>
+              🔗 <b>Rezervare combinată</b> · {g.cod}{g.total?<> · total <b>{g.total.toLocaleString('ro-RO')} {g.moneda}</b></>:null}<div style={{ color:'rgba(214,228,244,0.6)' }}>{g.parti}</div>
             </div>) })()}
 
           {/* culoarea din calendar, schimbata direct de aici (la Airbnb / Booking: jumatate din bara) */}
